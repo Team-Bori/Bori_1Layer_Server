@@ -51,8 +51,9 @@ public class HelloHandler implements RelayMessageHandler {
         connection.markHelloReceived();
         relaySender.send(connection, RelayMessageType.HELLO_ACK, envelope.id(), new RelayPayloads.HelloAck(
                 connection.getPiId(), PING_INTERVAL_SEC, METRIC_INTERVAL_MS, result.unknownBoards()));
-        log.info("릴레이 Pi {} hello: 보드 {}개, 미등록 {}개 (agent {})",
-                connection.getPiId(), result.reported().size(), result.unknownBoards().size(), hello.agentVersion());
+        log.info("릴레이 Pi {} hello: 보드 {}개, 미등록 {}개 (agent {}) {}",
+                connection.getPiId(), result.reported().size(), result.unknownBoards().size(), hello.agentVersion(),
+                result.reported());
         eventPublisher.publishEvent(new RelayEvents.HelloAccepted(connection.getPiId(),
                 hello.runningSessions() == null ? List.of() : hello.runningSessions()));
     }

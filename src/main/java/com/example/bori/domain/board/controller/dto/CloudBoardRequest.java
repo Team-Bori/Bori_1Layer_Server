@@ -27,7 +27,7 @@ public record CloudBoardRequest(
         Long piId,
 
         @NotBlank(message = "USB 슬롯을 입력해주세요.")
-        @Size(max = 32, message = "USB 슬롯은 32자 이하여야 합니다.")
+        @Size(max = 255, message = "USB 슬롯은 255자 이하여야 합니다.")
         String usbSlot,
 
         @NotBlank(message = "시리얼 번호를 입력해주세요.")

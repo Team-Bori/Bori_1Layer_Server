@@ -66,7 +66,7 @@ public class CloudBoard {
     @Column(name = "serial_code", nullable = false, length = 128)
     private String serialCode;
 
-    @Column(name = "usb_slot", nullable = false, length = 32)
+    @Column(name = "usb_slot", nullable = false, length = 255)
     private String usbSlot;
 
     // L2가 hello/board_attached로 보고하면 true

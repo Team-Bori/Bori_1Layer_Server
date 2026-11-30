@@ -130,7 +130,7 @@ Authorization: Bearer <파이 토큰>
 ```
 
 - `piSerial`이 토큰의 파이와 다르면 L1은 `error`(`PI_MISMATCH`)를 보내고 연결을 닫는다.
-- `boards`: 지금 USB-UART로 응답하는 보드 **전체**. 보드 식별은 `/dev/ttyUSB*` 순서가 아니라 시리얼 번호로 한다 (재부팅하면 순서가 바뀔 수 있다).
+- `boards`: 지금 USB-UART로 응답하는 보드 **전체**. `usbSlot`은 255자 이하 문자열 (`USB-1`, 장치 경로 등). 보드 식별은 `/dev/ttyUSB*` 순서가 아니라 시리얼 번호로 한다 (재부팅하면 순서가 바뀔 수 있다).
 
 L1이 하는 일:
 1. `boards`에 있고 DB에 등록된 보드 → `is_online = true`, `pi_id`·`usb_slot` 갱신 (다른 파이로 옮겨 꽂은 경우 포함). 슬롯은 L2 보고가 기준이라 DB에 `(pi_id, usb_slot)` 유니크 제약을 두지 않는다 (V3).
