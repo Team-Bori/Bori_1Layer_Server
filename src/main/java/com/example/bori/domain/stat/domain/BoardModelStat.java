@@ -28,7 +28,7 @@ public class BoardModelStat {
     @Column(name = "ai_model_id")
     private Long aiModelId;
 
-    @Column(name = "avg_fps", nullable = false, columnDefinition = "numeric(6,2)")
+    @Column(name = "avg_fps", nullable = false, columnDefinition = "numeric(10,2)")
     private double avgFps;
 
     @Column(name = "avg_accuracy", nullable = false, columnDefinition = "numeric(5,2)")

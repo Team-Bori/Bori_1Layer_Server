@@ -31,10 +31,10 @@ public class MetricWriter {
             ps.setTimestamp(2, Timestamp.valueOf(LocalDateTime.ofInstant(t, ZONE)));
             setNumber(ps, 3, s.cpuPct(), 999.99);
             setNumber(ps, 4, s.memPct(), 999.99);
-            setNumber(ps, 5, s.fps(), 9999.99);
+            setNumber(ps, 5, s.fps(), 99999999.99);
             setNumber(ps, 6, s.tempC(), 999.99);
             setNumber(ps, 7, s.powerW(), 9999.99);
-            setNumber(ps, 8, s.latencyMs(), 999999.99);
+            setNumber(ps, 8, s.latencyMs(), 9999999.999);
             setNumber(ps, 9, s.accuracyPct(), 999.99);
         });
     }

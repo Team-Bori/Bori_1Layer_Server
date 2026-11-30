@@ -31,7 +31,9 @@ Authorization: Bearer <파이 토큰>
 
 ### 재연결
 - L2는 끊기면 1초, 2초, 4초 … 최대 30초 간격으로 다시 연결한다.
-- 다시 연결하면 `hello`에 **현재 붙어 있는 보드 전체와 실행 중인 세션**을 담는다. L1은 이걸 기준으로 상태를 맞춘다 (§4).
+- 다시 연결하면 `hello`에 **현재 붙어 있는 보드 전체와 실행·배포 중인 세션**을 담는다 (`stop`을 받고 정리 중인 세션은 뺀다). L1은 이걸 기준으로 상태를 맞춘다 (§4).
+- 끊긴 동안의 `deploy_progress`·`file_ack`·`session_ended`는 L2가 최대 50개까지 들고 있다가 `hello_ack` 직후에 보낸다. `metric`은 최대 60개를 모아 보내고, `serial_log`·`board_attached`·`board_detached`는 버린다 (`hello`가 전체 상태를 다시 알린다).
+- L2 프로세스가 재시작되면 세션을 잊는다 → `runningSessions`가 비어서 오고 L1은 그 세션을 `failed`로 끝낸다.
 
 ### 생존 확인
 - L2는 10초마다 `ping`을 보내고 L1은 `pong`으로 답한다.
@@ -76,7 +78,7 @@ Authorization: Bearer <파이 토큰>
 [ 16바이트: transferId (UUID 바이너리) ][ 4바이트: seq (big-endian uint32, 0부터) ][ payload ]
 ```
 
-- 조각 크기는 `file_begin.chunkSize` (기본 256 KiB).
+- 조각 크기는 `file_begin.chunkSize` (기본 256 KiB). 바이너리 프레임 하나는 **1 MiB 이하**여야 한다 (L2 라이브러리 한도).
 - L1 쪽 WebSocket 바이너리 버퍼는 조각 크기 + 20바이트 이상으로 설정해야 한다 (Spring 기본값은 8 KiB라 그대로면 끊긴다).
 
 ---
@@ -161,7 +163,8 @@ L1이 하는 일:
 { "serialCode": "ABX00031-0921", "reason": "unplugged" }
 ```
 
-- `reason`: `unplugged` (뽑힘) · `no_response` (꽂혀 있는데 UART 응답 없음)
+- `reason`: `unplugged` (뽑힘) · `no_response` (꽂혀 있는데 UART 응답 없음). 지금 L2는 `unplugged`만 보낸다.
+- 실행 중인 보드가 뽑히면 L2는 `board_detached` 다음에 `session_ended`(`failed`)도 보낸다.
 - 실행 중인 보드가 `board_detached`되면 L1은 그 세션을 `failed`로 끝낸다.
 
 ### `deploy` (L1 → L2)
@@ -238,6 +241,8 @@ L1이 하는 일:
 
 - 첫 단계 "GitHub에서 가져오기"는 L1이 직접 하므로 L2 메시지가 없다.
 - `state`: `started` · `done` · `failed`. `failed`면 `message`에 이유를 담고, 이어서 `session_ended`(`reason: "failed"`)를 보낸다.
+- `failed`의 `message`는 `"<이유> (<코드>)"` 모양이고 화면에 그대로 보여 준다. 코드 목록(`INVALID_PACKAGE`, `FIRMWARE_MISMATCH`, `FLASH_FAILED` …)은 L2 저장소 문서에 있다.
+- MCU `install`은 실기 기준 5~21초 (패키지 3KB~1.3MB), 같은 모델이 이미 올라가 있으면 쓰지 않아 바로 끝난다. 쓰는 도중에는 `stop`이 와도 쓰기를 마친 뒤에 끝낸다.
 - `run`이 `done`이 되면 L1은 세션을 "실행 중"으로 보고 15분 유휴 타이머를 시작한다.
 
 ### `metric` (L2 → L1)
@@ -260,7 +265,9 @@ L1이 하는 일:
 }
 ```
 
-- 1초마다 1개. 연결이 잠깐 끊겼다 붙으면 밀린 샘플을 한 번에 여러 개 보낼 수 있다 (최대 60개).
+- `metricIntervalMs`마다 1개. 연결이 잠깐 끊겼다 붙으면 밀린 샘플을 한 번에 여러 개 보낼 수 있다 (최대 60개).
+- MCU는 측정할 때마다 추론을 한 번 돌리므로 실제 간격은 `metricIntervalMs` + 추론 시간이다. `run done` 직후 정확도 평가를 한 번 하는 동안(모델에 따라 최대 약 30초)은 `metric`이 오지 않는다. 화면은 이 공백을 실패로 보지 않는다.
+- MCU의 `fps`는 `1,000,000 / 추론 시간(µs)` (추론 한 번의 역수)이라 작은 모델은 만 단위를 넘는다. `accuracyPct`는 평가 전 첫 샘플만 `null`이고 이후 세션 내내 같은 값이다.
 - 보드가 측정하지 않는 항목은 **필드를 빼거나 `null`**로 보낸다.
 
 | 보드 종류 | fps | latencyMs | accuracyPct | memPct | cpuPct | tempC | powerW |
@@ -290,7 +297,9 @@ L1이 하는 일:
 ```
 
 - `reason`: `normal` (학생 종료) · `idle` (15분 유휴) · `forced` (관리자 강제 종료) · `failed` (L1 쪽 실패로 정리: 파일 검증 두 번 실패, 배포 시간 초과 등)
-- L2는 실행을 멈추고 보드에서 학생 파일을 지운 뒤 `session_ended`를 보낸다.
+- L2는 실행을 멈추고 `session_ended`를 보낸다. SBC는 보드에서 학생 파일을 지운다. MCU(ESP32)는 모델 칸이 하나라 지우지 않고 다음 배포가 덮어쓴다 (보드에서 모델을 꺼낼 경로가 없어 다음 사용자가 볼 수 없다).
+- `session_ended`는 보드와 하던 일이 끝난 뒤에 간다. 정확도 평가 중이면 최대 약 30초, 모델을 쓰는 중이면 쓰기가 끝날 때까지 늦는다. 그 사이 L1이 같은 보드로 다음 `deploy`를 보내면 L2는 `BOARD_BUSY`로 거절하지 않고 받아 두었다가 앞 세션이 끝난 뒤 설치한다.
+- 모르는 `sessionId`의 `stop`에는 `error`(`SESSION_NOT_FOUND`)로 답한다.
 - L1은 `stop`을 보내자마자 DB 세션을 끝낸다 (L2 응답을 기다리지 않는다). `session_ended`는 요약 지표를 받으려고 쓴다.
 
 ### `session_ended` (L2 → L1)
