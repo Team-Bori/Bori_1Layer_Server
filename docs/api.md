@@ -1,4 +1,4 @@
-# Bori API (프론트용)
+# 행보관 API (프론트용)
 
 - 인증: 세션 쿠키(`JSESSIONID`). 요청은 `credentials: 'include'`. 키는 camelCase.
 - 시각: 한국 시간 `LocalDateTime` 문자열 (`2026-11-02T16:12:33.891208`, 타임존 표기 없음).
