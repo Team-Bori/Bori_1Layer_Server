@@ -207,7 +207,9 @@ L1이 하는 일:
 ```
 
 - 파일은 저장소 전체를 묶은 zip 하나다 (§6).
-- L2는 `seq` 순서대로 이어 붙이고, `file_end`를 받으면 크기와 SHA-256을 확인한다.
+- L2는 `seq` 순서대로 이어 붙이고, `file_end`를 받으면 크기와 SHA-256을 확인한다. 조각이 빠지거나 순서가 틀리면 `MISSING_CHUNK`.
+- 같은 `transferId`로 `file_begin`이 다시 오면 L2는 처음부터 다시 받는다 (재전송). 모르는 `transferId`의 `file_end`에는 `ok: false`, `MISSING_CHUNK`.
+- 전체 크기 한도는 L2 기준 100 MB (넘으면 `DISK_FULL`).
 - L1은 파일을 다 보낸 뒤 자기 쪽 사본을 지운다.
 
 ### `file_ack` (L2 → L1)
@@ -240,8 +242,27 @@ L1이 하는 일:
 | `run` | 모델 실행 |
 
 - 첫 단계 "GitHub에서 가져오기"는 L1이 직접 하므로 L2 메시지가 없다.
+- `transfer`는 L2가 `done`만 보낸다 (`started`는 L1이 전송을 시작할 때 화면에 직접 표시). `file_ack ok` 뒤 순서: `transfer done → install started → install done → run started → run done`.
+- `run`은 추론을 한 번 돌려 모델이 도는지 확인한다 (1초 이내).
 - `state`: `started` · `done` · `failed`. `failed`면 `message`에 이유를 담고, 이어서 `session_ended`(`reason: "failed"`)를 보낸다.
-- `failed`의 `message`는 `"<이유> (<코드>)"` 모양이고 화면에 그대로 보여 준다. 코드 목록(`INVALID_PACKAGE`, `FIRMWARE_MISMATCH`, `FLASH_FAILED` …)은 L2 저장소 문서에 있다.
+- `failed`의 `message`는 `"<이유> (<코드>)"` 모양이고 화면에 그대로 보여 준다. 이어지는 `session_ended.error`도 같은 문자열이다.
+
+| step | 코드 | 뜻 |
+|---|---|---|
+| install | `INVALID_PACKAGE` | `bori.yaml` 없음, `firmware` 항목 없음, 파일 없음, BTF1 아님, 손상 |
+| install | `UNSUPPORTED_FORMAT` | MLP1 패키지 |
+| install | `MODEL_OVERSIZE` | 모델 칸(2MB)보다 큼 |
+| install | `FIRMWARE_MISMATCH` | 보드 펌웨어가 `tflm_runtime`이 아님 |
+| install | `BOARD_SILENT` | 보드가 응답하지 않음 |
+| install | `ESPTOOL_MISSING` | 파이에 쓰기 도구가 없음 |
+| install | `FLASH_FAILED` / `FLASH_TIMEOUT` | 쓰기 실패 / 4분 초과 |
+| install | `BOOT_CHECK_FAILED` | 쓴 뒤 보드가 그 모델로 올라오지 않음 |
+| install | `MODEL_LOAD_FAILED` | 보드가 모델을 불러오지 못함 (지원하지 않는 연산, 메모리 부족 등) |
+| install | `DEPLOY_FAILED` | 그 밖의 오류 |
+| install | (코드 없음) | ESP32가 아닌 보드 |
+| run | `MODEL_NOT_LOADED` / `INVOKE_FAILED` / `UART_FAILED` | 추론 실패 |
+
+- `install`이 쓰기 도중 실패하면 보드의 모델 상태를 장담할 수 없다. 다음 배포가 성공하면 정상으로 돌아온다.
 - MCU `install`은 실기 기준 5~21초 (패키지 3KB~1.3MB), 같은 모델이 이미 올라가 있으면 쓰지 않아 바로 끝난다. 쓰는 도중에는 `stop`이 와도 쓰기를 마친 뒤에 끝낸다.
 - `run`이 `done`이 되면 L1은 세션을 "실행 중"으로 보고 15분 유휴 타이머를 시작한다.
 
@@ -277,6 +298,9 @@ L1이 하는 일:
 | mcu | ○ | ○ | ○ | ○ (SRAM) | — | — | — |
 
 - `accuracyPct`: L2가 계산해서 보낸다. 계산할 수 없는 모델이면 `null`.
+- MCU `run done` 뒤 순서: 첫 `metric` 1개(`accuracyPct: null`) → `serial_log` "정확도를 재는 중입니다…" → 평가 1회 (이 동안 `metric` 없음) → `serial_log` "정확도: 92.22 %" (또는 "정확도: 잴 수 없는 모델") → 이후 주기마다 추론 1회 = `metric` 1개 + `serial_log` 1줄.
+- MCU는 매번 같은 데모 입력으로 추론하므로 `fps`·`latencyMs`·`memPct`가 거의 일정하다 (값이 안 바뀌어도 수집은 되고 있다).
+- 추론이 연속 3번 실패하면 L2는 `session_ended`(`failed`)로 끝낸다.
 - L1은 샘플을 `metric_sample`에 저장하고, 그 세션을 보고 있는 학생 브라우저에 그대로 전달한다.
 
 ### `serial_log` (L2 → L1, MCU만)
@@ -328,14 +352,14 @@ L1이 하는 일:
 
 - 응답이면 `replyTo`에 원래 메시지 `id`를 넣는다.
 
-| code | 의미 |
-|---|---|
-| `UNKNOWN_TYPE` | 모르는 `type` |
-| `INVALID_PAYLOAD` | 필수 필드 없음, 타입 틀림 |
-| `PI_MISMATCH` | 토큰과 `piSerial`이 다름 |
-| `BOARD_NOT_FOUND` | 그 파이에 없는 보드 |
-| `BOARD_BUSY` | 보드에서 다른 세션이 실행 중 |
-| `SESSION_NOT_FOUND` | 모르는 `sessionId` |
+| code | 의미 | 보내는 쪽 |
+|---|---|---|
+| `UNKNOWN_TYPE` | 모르는 `type` | 양쪽 |
+| `INVALID_PAYLOAD` | JSON이 아님, 필수 필드 없음, 타입 틀림 | 양쪽 |
+| `PI_MISMATCH` | 토큰과 `piSerial`이 다름 | L1 |
+| `BOARD_NOT_FOUND` | 그 파이에 없는 보드 | L2 |
+| `BOARD_BUSY` | 보드에서 다른 세션이 실행 중 | L2 |
+| `SESSION_NOT_FOUND` | 모르는 `sessionId` (L2는 모르는 세션의 `stop`에, L1은 남의 파이 세션의 `deploy_progress`·`session_ended`에) | 양쪽 |
 
 ---
 
@@ -411,6 +435,7 @@ firmware: default_model.bin   # BTF1 모델 패키지
 - 검증 모델 예: `https://github.com/Team-Bori/Bori_ESP32/tree/main/models/person_detection_int8` (BTF1 모델 폴더마다 `bori.yaml`이 있다).
 
 - L2는 zip을 풀어 `bori.yaml`을 읽고 설치·실행한다. 실행 결과에서 지표를 어떻게 뽑는지는 L2↔L3 규격에서 정한다.
+- L2가 `bori.yaml`을 읽는 규칙: 한 줄에 `키: 값` 하나인 평평한 형식만 읽는다 (중첩·목록 X, ` #` 뒤는 주석). MCU는 `firmware`를 쓰고 없으면 `model`을 쓴다. 가리키는 파일은 저장소 안에 있어야 하고 2 MB 이하여야 한다.
 
 ---
 
