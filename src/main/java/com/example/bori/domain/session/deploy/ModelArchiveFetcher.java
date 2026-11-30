@@ -21,14 +21,12 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-// 공개 GitHub 저장소의 기본 브랜치 zip을 임시 파일로 받는다 (규격 §6).
+// 공개 GitHub 저장소의 zip(기본 브랜치 또는 링크의 ref)을 임시 파일로 받는다 (규격 §6).
 // 학생이 입력한 크기는 믿지 않고, 받으면서 보드 업로드 한도를 넘는지 센다.
 @Slf4j
 @Component
 public class ModelArchiveFetcher {
 
-    // zip 최상위 폴더({repo}-HEAD/) 바로 아래 bori.yaml
-    private static final Pattern MANIFEST = Pattern.compile("^[^/]+/bori\\.ya?ml$");
     private static final long MB = 1024 * 1024;
 
     private final String codeloadBaseUrl;
@@ -49,7 +47,7 @@ public class ModelArchiveFetcher {
     }
 
     public FetchedArchive fetch(GithubRepoUrl repo, int limitMb) throws DeployFailure {
-        URI uri = URI.create(codeloadBaseUrl + "/" + repo.owner() + "/" + repo.repo() + "/zip/HEAD");
+        URI uri = URI.create(codeloadBaseUrl + "/" + repo.owner() + "/" + repo.repo() + "/zip/" + repo.zipRef());
         Path file = null;
         try {
             file = Files.createTempFile("bori-model-", ".zip");
@@ -57,7 +55,7 @@ public class ModelArchiveFetcher {
             HttpResponse<InputStream> response = httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream());
             try (InputStream body = response.body()) {
                 if (response.statusCode() == 404) {
-                    throw new DeployFailure("저장소를 찾을 수 없습니다. 공개 저장소인지 확인하세요.");
+                    throw new DeployFailure("저장소나 브랜치를 찾을 수 없습니다. 공개 저장소인지 확인하세요.");
                 }
                 if (response.statusCode() != 200) {
                     throw new DeployFailure("GitHub에서 저장소를 받지 못했습니다 (HTTP " + response.statusCode() + ").");
@@ -67,7 +65,7 @@ public class ModelArchiveFetcher {
                 if (size < 0) {
                     throw new DeployFailure("저장소 크기가 업로드 한도 " + limitMb + " MB를 넘습니다.");
                 }
-                checkManifest(file);
+                checkManifest(file, repo.path());
                 return new FetchedArchive(file, size, HexFormat.of().formatHex(digest.digest()));
             }
         } catch (DeployFailure e) {
@@ -101,11 +99,16 @@ public class ModelArchiveFetcher {
         return total;
     }
 
-    private void checkManifest(Path file) throws DeployFailure {
+    // zip 최상위 폴더({repo}-{ref}/) 아래, 링크가 가리키는 폴더의 bori.yaml
+    private void checkManifest(Path file, String path) throws DeployFailure {
+        String dir = path.isEmpty() ? "" : Pattern.quote(path + "/");
+        Pattern manifest = Pattern.compile("^[^/]+/" + dir + "bori\\.ya?ml$");
         try (ZipFile zip = new ZipFile(file.toFile())) {
-            boolean found = zip.stream().anyMatch(entry -> MANIFEST.matcher(entry.getName()).matches());
+            boolean found = zip.stream().anyMatch(entry -> manifest.matcher(entry.getName()).matches());
             if (!found) {
-                throw new DeployFailure("저장소 최상위에 bori.yaml이 없습니다.");
+                throw new DeployFailure(path.isEmpty()
+                        ? "저장소 최상위에 bori.yaml이 없습니다."
+                        : path + " 폴더에 bori.yaml이 없습니다.");
             }
         } catch (IOException e) {
             throw new DeployFailure("받은 파일이 올바른 zip이 아닙니다.");

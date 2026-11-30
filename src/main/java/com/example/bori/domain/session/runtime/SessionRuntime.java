@@ -62,6 +62,16 @@ public class SessionRuntime {
         }
     }
 
+    // 아직 끝나지 않은 첫 단계 (시간 초과를 어느 단계에 표시할지). 모두 끝났으면 마지막 단계.
+    public synchronized DeployStep currentStep() {
+        for (DeployStep step : DeployStep.values()) {
+            if (steps.get(step) != StepState.DONE) {
+                return step;
+            }
+        }
+        return DeployStep.values()[DeployStep.values().length - 1];
+    }
+
     public synchronized List<StepView> stepViews() {
         List<StepView> views = new ArrayList<>();
         for (DeployStep step : DeployStep.values()) {

@@ -175,12 +175,14 @@ L1이 하는 일:
     "source": "verified",
     "name": "YOLOv8n",
     "format": "TensorRT",
+    "path": "",
     "transferId": "3f0c8a5e-7b1d-4b2a-8e6f-0d9c1a2b3c4d"
   }
 }
 ```
 
 - `source`: `verified` (검증 모델) · `upload` (학생 GitHub 모델)
+- `path`: `bori.yaml`이 있는 폴더. zip 최상위 폴더(`{repo}-{ref}/`) 기준 상대 경로이고, `""`이면 최상위다 (§6). 예: `models/person_detection_int8`
 - 바로 뒤에 같은 `transferId`로 파일 전송(§4 `file_begin`)이 이어진다.
 - L2는 파일을 다 받고 검증한 뒤(`file_ack`) 설치·실행을 진행한다.
 - 이 보드에서 이미 다른 세션이 돌고 있으면 L2는 `error`(`BOARD_BUSY`)로 답한다.
@@ -375,9 +377,13 @@ L2                           L1
 
 검증 모델(개발팀 저장소)과 학생 모델(GitHub 링크) 모두 같은 규칙을 따른다.
 
-- L1은 `https://github.com/{owner}/{repo}`의 기본 브랜치를 zip으로 받는다. **공개 저장소만** 지원한다.
+- 모델 링크는 두 가지다. **공개 저장소만** 지원한다.
+  - `https://github.com/{owner}/{repo}` → 기본 브랜치 zip, `bori.yaml`은 최상위 (`path: ""`)
+  - `https://github.com/{owner}/{repo}/tree/{ref}/{폴더}` → `{ref}` zip, `bori.yaml`은 그 폴더 (`path: "{폴더}"`). 저장소 하나에 모델 여러 개를 둘 때 쓴다. `{ref}`는 슬래시 없는 브랜치·태그 이름만 받는다.
+- L1은 받은 zip 전체를 보낸다 (폴더 링크여도 저장소 전체).
 - 받은 zip 크기가 보드의 `upload_limit_mb`를 넘으면 배포하지 않는다 (학생이 입력한 크기는 믿지 않는다).
-- 저장소 최상위에 `bori.yaml`이 있어야 한다. 없으면 배포 전에 L1이 거절한다.
+- 링크가 가리키는 위치에 `bori.yaml`이 있어야 한다. 없으면 배포 전에 L1이 거절한다. L1은 파일이 있는지만 보고 내용은 L2가 읽는다.
+- `bori.yaml` 안의 경로는 **`bori.yaml`이 있는 폴더 기준**이다.
 
 ```yaml
 # SBC (jetson, sbc)
@@ -386,10 +392,14 @@ model: models/model.onnx
 run: python3 run.py     # 보드에서 실행할 명령
 ```
 ```yaml
-# MCU
-format: tflite-micro    # tflite-micro | tflite
-firmware: build/firmware.bin   # 보드에 플래싱할 파일
+# MCU (ESP32)
+format: tflite-micro
+firmware: default_model.bin   # BTF1 모델 패키지
 ```
+
+- MCU는 지금 **ESP32 + `tflm_runtime` 펌웨어**만 지원한다. `firmware`는 펌웨어 이미지가 아니라 **BTF1 모델 패키지**이고, L2는 BTF1 검증을 거쳐 보드의 모델 파티션(`0x200000`)에만 쓴다. 펌웨어 자체는 바꾸지 않는다 (잘못된 펌웨어를 쓰면 원격으로 되돌리기 어렵다). BTF1이 아니거나 ESP32가 아니면 L2는 `install` 단계 `failed`로 보고한다.
+- BTF1 형식은 [Bori_ESP32 `docs/PACKAGE_FORMAT.md`](https://github.com/Team-Bori/Bori_ESP32/blob/main/docs/PACKAGE_FORMAT.md). 패키지 안에 정확도 평가 샘플이 들어 있어 L2가 `accuracyPct`를 계산한다.
+- 검증 모델 예: `https://github.com/Team-Bori/Bori_ESP32/tree/main/models/person_detection_int8` (BTF1 모델 폴더마다 `bori.yaml`이 있다).
 
 - L2는 zip을 풀어 `bori.yaml`을 읽고 설치·실행한다. 실행 결과에서 지표를 어떻게 뽑는지는 L2↔L3 규격에서 정한다.
 

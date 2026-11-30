@@ -4,6 +4,7 @@ import com.example.bori.domain.relay.handler.InvalidRelayPayloadException;
 import com.example.bori.domain.relay.handler.RelayMessageHandler;
 import com.example.bori.domain.relay.handler.RelayPayloadReader;
 import com.example.bori.domain.relay.message.RelayEnvelope;
+import com.example.bori.domain.relay.message.RelayErrorCode;
 import com.example.bori.domain.relay.message.RelayMessageType;
 import com.example.bori.domain.relay.socket.RelayConnection;
 import com.example.bori.domain.session.domain.BoardSessionRepository;
@@ -41,6 +42,13 @@ public class SessionEndedHandler implements RelayMessageHandler {
             throw new InvalidRelayPayloadException("sessionId is required");
         }
         Long sessionId = ended.sessionId();
+        // 다른 파이가 남의 세션을 끝내지 못하게, 이 연결의 파이에 있는 보드의 세션인지 본다.
+        Boolean ownSession = transactionTemplate.execute(status -> boardSessionRepository.findWithBoard(sessionId)
+                .map(bs -> bs.getCloudBoard().getPi().getId().equals(connection.getPiId()))
+                .orElse(false));
+        if (!Boolean.TRUE.equals(ownSession)) {
+            throw new InvalidRelayPayloadException(RelayErrorCode.SESSION_NOT_FOUND, String.valueOf(sessionId));
+        }
         boolean failed = "failed".equals(ended.reason());
         lifecycleService.end(sessionId, failed ? EndReason.FAILED : reasonOf(ended.reason()),
                 failed ? (ended.error() == null ? "보드에서 실행이 멈췄습니다." : ended.error()) : null, false);

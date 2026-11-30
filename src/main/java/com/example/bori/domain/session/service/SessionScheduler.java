@@ -6,7 +6,6 @@ import com.example.bori.domain.session.domain.BoardSession;
 import com.example.bori.domain.session.domain.BoardSessionRepository;
 import com.example.bori.domain.session.domain.EndReason;
 import com.example.bori.domain.session.relay.RelaySessionListener;
-import com.example.bori.domain.session.runtime.DeployStep;
 import com.example.bori.domain.session.runtime.SessionPhase;
 import com.example.bori.domain.session.runtime.SessionRuntime;
 import com.example.bori.domain.session.runtime.SessionRuntimeRegistry;
@@ -66,7 +65,7 @@ public class SessionScheduler {
         Instant now = Instant.now();
         for (SessionRuntime rt : List.copyOf(runtimeRegistry.all())) {
             if (rt.getDeadline() != null && rt.getDeadline().isBefore(now)) {
-                deployService.fail(rt, DeployStep.RUN, "배포 시간이 초과되었습니다.");
+                deployService.fail(rt, rt.currentStep(), "배포 시간이 초과되었습니다.");
             }
         }
     }

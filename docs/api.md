@@ -50,7 +50,7 @@
 { "githubUrl": "https://github.com/owner/repo", "modelFormat": "ONNX", "sizeMb": 38 }
 ```
 
-- 둘 중 하나만. 업로드는 공개 저장소, 최상위에 `bori.yaml` 필요 (`docs/protocol/l1-l2-websocket.md` §6).
+- 둘 중 하나만. 업로드는 공개 저장소. 링크는 저장소(`https://github.com/owner/repo`) 또는 폴더(`https://github.com/owner/repo/tree/main/models/x`)이고, 그 위치에 `bori.yaml` 필요 (`docs/protocol/l1-l2-websocket.md` §6).
 - `sizeMb`는 입력 검증용이고, 서버가 실제로 받아서 크기를 다시 잰다.
 - 주요 거절: `S002` 이미 세션 있음 · `B004` 접속 불가 · `B005` 사용 중 · `B006` 다른 사람 차례 · `Q003` 다른 보드 대기 중 · `M003` 지원 안 하는 모델 · `M004` 한도 초과.
 
@@ -90,7 +90,7 @@
 |---|---|---|
 | GET/POST | `/api/admin/pis` | 릴레이 Pi 목록(`connected` 포함) / 등록 `{name, serialCode}` → **토큰 원문은 이 응답에만** |
 | POST | `/api/admin/pis/{id}/token` | 토큰 재발급 |
-| GET/POST | `/api/admin/models` | 검증 모델 `{name, format, description, repoUrl}` |
+| GET/POST | `/api/admin/models` | 검증 모델 `{name, format, description, repoUrl}` (`repoUrl`은 저장소 또는 `/tree/{ref}/{폴더}` 링크) |
 | PUT | `/api/admin/models/{id}` | 수정 |
 | GET/POST | `/api/admin/cloud-boards` | 클라우딩 보드 (목록에 `currentSession`) / 등록 |
 | PUT | `/api/admin/cloud-boards/{id}` | `{name, spec, boardType, host, piId, usbSlot, serialCode, uploadLimitMb, executeAble, modelIds}` |

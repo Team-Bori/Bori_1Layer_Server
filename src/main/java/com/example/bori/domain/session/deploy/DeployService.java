@@ -71,9 +71,10 @@ public class DeployService {
         SessionRuntime runtime = found.get();
         progress(runtime, DeployStep.FETCH, StepState.STARTED, null);
 
+        GithubRepoUrl repo = GithubRepoUrl.parse(target.repoUrl());
         FetchedArchive archive;
         try {
-            archive = archiveFetcher.fetch(GithubRepoUrl.parse(target.repoUrl()), target.limitMb());
+            archive = archiveFetcher.fetch(repo, target.limitMb());
         } catch (DeployFailure e) {
             fail(runtime, DeployStep.FETCH, e.getMessage());
             return;
@@ -89,7 +90,7 @@ public class DeployService {
                     .ifPresent(upload -> upload.updateActualSize(archive.sizeMbCeil())));
         }
         progress(runtime, DeployStep.FETCH, StepState.DONE, null);
-        sendDeploy(runtime, target);
+        sendDeploy(runtime, target, repo.path());
     }
 
     private DeployTarget loadTarget(Long sessionId) {
@@ -109,7 +110,8 @@ public class DeployService {
                 .orElse(null);
     }
 
-    private void sendDeploy(SessionRuntime runtime, DeployTarget target) {
+    // path: zip 최상위 폴더 기준으로 bori.yaml이 있는 폴더 ("" = 최상위)
+    private void sendDeploy(SessionRuntime runtime, DeployTarget target, String path) {
         UUID transferId = UUID.randomUUID();
         runtime.setTransferId(transferId);
 
@@ -117,6 +119,7 @@ public class DeployService {
         model.put("source", target.source());
         model.put("name", target.modelName());
         model.put("format", target.format());
+        model.put("path", path);
         model.put("transferId", transferId.toString());
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("sessionId", target.sessionId());
