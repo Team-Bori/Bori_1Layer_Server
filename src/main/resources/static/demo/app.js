@@ -21,7 +21,6 @@ const METRICS = [
   { key: "accuracyPct", label: "정확도", unit: "%", digits: 1 },
   { key: "memPct", label: "메모리", unit: "%", digits: 1 },
 ];
-const FORMATS = ["tflite-micro", "onnx", "tflite", "tensorrt", "pytorch"];
 const MAX_SAMPLES = 180;
 const MAX_LOG_LINES = 300;
 const ACTIVITY_EVERY_MS = 30_000;
@@ -34,7 +33,7 @@ const state = {
   queue: null,
   history: [],
   selectedBoardId: null,
-  choice: { kind: "verified", modelId: null, githubUrl: "", linkNote: "", modelFormat: "tflite-micro" },
+  choice: { kind: "verified", modelId: null, githubUrl: "", linkNote: "" },
   samples: [],
   logs: [],
   ended: null,
@@ -184,7 +183,7 @@ async function startSession() {
   const c = state.choice;
   const body = c.kind === "verified"
     ? { aiModelId: c.modelId }
-    : { githubUrl: checkGithubLink(c.githubUrl).url, modelFormat: c.modelFormat };
+    : { githubUrl: checkGithubLink(c.githubUrl).url };
   await act("start", async () => {
     state.ended = null;
     state.samples = [];
@@ -450,7 +449,7 @@ function renderChooser() {
   });
   models.append(el("label", { class: "model" }, [
     ownRadio,
-    el("div", {}, [el("strong", {}, ["내 GitHub 저장소"]), el("div", { class: "muted" }, ["bori.yaml이 있는 공개 저장소나 폴더 링크"])]),
+    el("div", {}, [el("strong", {}, ["내 GitHub 저장소"]), el("div", { class: "muted" }, ["bori.yaml이 있는 공개 저장소나 폴더 링크 · 형식과 크기는 자동으로 확인합니다"])]),
     el("div", { class: "stat" }, [`폴더 최대 ${board.uploadLimitMb} MB`]),
   ]));
 
@@ -471,17 +470,9 @@ function renderChooser() {
         updateStart();
       }
     });
-    const format = el("select", {});
-    for (const f of FORMATS) {
-      const option = el("option", { value: f }, [f]);
-      option.selected = f === c.modelFormat;
-      format.append(option);
-    }
-    format.addEventListener("change", () => { c.modelFormat = format.value; });
     parts.push(el("div", { class: "own" }, [
       el("label", {}, ["저장소 또는 폴더 링크", url]),
       hint,
-      el("label", {}, ["형식", format]),
     ]));
   }
 
