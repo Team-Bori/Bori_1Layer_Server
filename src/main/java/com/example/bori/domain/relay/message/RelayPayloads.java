@@ -8,7 +8,11 @@ public final class RelayPayloads {
     public record Hello(String agentVersion, String piSerial, List<BoardReport> boards, List<RunningSession> runningSessions) {
     }
 
-    public record BoardReport(String serialCode, String usbSlot) {
+    // info는 L2가 보드에 물어 알아낸 사양이다. 예전 L2나 응답하지 않는 보드는 보내지 않는다.
+    public record BoardReport(String serialCode, String usbSlot, BoardInfo info) {
+    }
+
+    public record BoardInfo(String boardId, String chip, String firmwareId, String modelFormat, Long modelRegionBytes) {
     }
 
     public record RunningSession(Long sessionId, String serialCode) {

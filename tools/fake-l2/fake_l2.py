@@ -41,10 +41,21 @@ def parse_board(text):
     return {"serialCode": serial, "usbSlot": slot, "type": kind.lower()}
 
 
+def parse_board_info(text):
+    # SERIAL:BOARD_ID:FIRMWARE:FORMAT:REGION_BYTES (시리얼에 ':'가 들어갈 수 있어서 뒤에서부터 자른다)
+    serial, board_id, firmware, model_format, region = text.rsplit(":", 4)
+    return serial, {"boardId": board_id, "firmwareId": firmware, "modelFormat": model_format,
+                    "modelRegionBytes": int(region)}
+
+
 class FakeL2:
     def __init__(self, args):
         self.args = args
         self.boards = [parse_board(b) for b in args.board]
+        infos = dict(parse_board_info(i) for i in args.board_info)
+        for b in self.boards:
+            if b["serialCode"] in infos:
+                b["info"] = infos[b["serialCode"]]
         self.sessions = {}      # sessionId -> dict
         self.transfers = {}     # transferId(str) -> dict
         self.ws = None
@@ -84,7 +95,7 @@ class FakeL2:
             await self.send("hello", {
                 "agentVersion": "fake-0.1.0",
                 "piSerial": self.args.pi_serial,
-                "boards": [{"serialCode": b["serialCode"], "usbSlot": b["usbSlot"]} for b in self.boards],
+                "boards": [{k: b[k] for k in ("serialCode", "usbSlot", "info") if k in b} for b in self.boards],
                 "runningSessions": [{"sessionId": s, "serialCode": v["serialCode"]}
                                     for s, v in self.sessions.items() if v.get("running")],
             })
@@ -225,6 +236,8 @@ def main():
     p.add_argument("--token", required=True)
     p.add_argument("--pi-serial", required=True)
     p.add_argument("--board", action="append", default=[], help="SERIAL:SLOT:TYPE (jetson|sbc|mcu), 여러 번")
+    p.add_argument("--board-info", action="append", default=[],
+                   help="SERIAL:BOARD_ID:FIRMWARE:FORMAT:REGION_BYTES — hello에 보드 사양(info)을 싣는다, 여러 번")
     p.add_argument("--ping-interval", type=float, default=10)
     p.add_argument("--step-delay", type=float, default=1.0, help="install/run 단계 사이 지연(초)")
     p.add_argument("--fail-sha", type=int, default=0, help="처음 N번 file_ack를 SHA256_MISMATCH로 실패")

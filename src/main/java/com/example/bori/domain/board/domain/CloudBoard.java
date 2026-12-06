@@ -76,6 +76,22 @@ public class CloudBoard {
     @Column(name = "execute_able", nullable = false)
     private boolean executeAble;
 
+    // L2가 보드에 물어 알아낸 사양. 관리자가 넣은 값이 아니라서 수정 화면에서 바꾸지 않는다. 보고가 없으면 null.
+    @Column(name = "reported_board_id", length = 64)
+    private String reportedBoardId;
+
+    @Column(name = "reported_chip", length = 64)
+    private String reportedChip;
+
+    @Column(name = "reported_firmware", length = 64)
+    private String reportedFirmware;
+
+    @Column(name = "reported_model_format", length = 30)
+    private String reportedModelFormat;
+
+    @Column(name = "reported_model_region_bytes")
+    private Long reportedModelRegionBytes;
+
     @ManyToMany
     @JoinTable(name = "board_model",
             joinColumns = @JoinColumn(name = "cloud_board_id"),
@@ -139,6 +155,20 @@ public class CloudBoard {
             this.usbSlot = usbSlot;
         }
         this.online = true;
+    }
+
+    // 다른 보드를 같은 시리얼로 바꿔 꽂을 수 있어서, 온 값으로 통째로 바꾼다 (빠진 항목은 null).
+    public void report(String boardId, String chip, String firmware, String modelFormat, Long modelRegionBytes) {
+        this.reportedBoardId = boardId;
+        this.reportedChip = chip;
+        this.reportedFirmware = firmware;
+        this.reportedModelFormat = modelFormat;
+        this.reportedModelRegionBytes = modelRegionBytes;
+    }
+
+    public boolean hasReportedInfo() {
+        return reportedBoardId != null || reportedChip != null || reportedFirmware != null
+                || reportedModelFormat != null || reportedModelRegionBytes != null;
     }
 
     public void markOffline() {

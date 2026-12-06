@@ -23,8 +23,22 @@ public record AdminCloudBoardResponse(
         boolean online,
         BoardStatus status,
         List<Long> modelIds,
+        ReportedInfo reported,
         CurrentSession currentSession
 ) {
+
+    // L2가 보드에서 읽어 온 사양. 보고받은 적이 없으면 null
+    public record ReportedInfo(String boardId, String chip, String firmware, String modelFormat,
+                               Long modelRegionBytes) {
+
+        static ReportedInfo of(CloudBoard board) {
+            if (!board.hasReportedInfo()) {
+                return null;
+            }
+            return new ReportedInfo(board.getReportedBoardId(), board.getReportedChip(), board.getReportedFirmware(),
+                    board.getReportedModelFormat(), board.getReportedModelRegionBytes());
+        }
+    }
 
     // 사용 중이 아니면 null
     public record CurrentSession(Long sessionId, String userName, String studentNo, String modelLabel,
@@ -41,6 +55,6 @@ public record AdminCloudBoardResponse(
                 board.getPi().getId(), board.getPi().getName(), board.getUsbSlot(), board.getSerialCode(),
                 board.getUploadLimitMb(), board.isExecuteAble(), board.isOnline(), board.getStatus(),
                 board.getModels().stream().map(AiModel::getId).sorted(Comparator.naturalOrder()).toList(),
-                currentSession);
+                ReportedInfo.of(board), currentSession);
     }
 }

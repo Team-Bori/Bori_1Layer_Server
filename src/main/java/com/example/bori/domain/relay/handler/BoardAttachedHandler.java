@@ -29,7 +29,7 @@ public class BoardAttachedHandler implements RelayMessageHandler {
             throw new InvalidRelayPayloadException("serialCode is required");
         }
         connection.reportAttached(report.serialCode(), report.usbSlot());
-        if (!relayBoardService.attach(connection.getPiId(), report.serialCode(), report.usbSlot())) {
+        if (!relayBoardService.attach(connection.getPiId(), report.serialCode(), report.usbSlot(), report.info())) {
             log.info("릴레이 Pi {}: 미등록 보드 {} 연결됨 (무시)", connection.getPiId(), report.serialCode());
         }
     }
