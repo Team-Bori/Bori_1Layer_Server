@@ -29,6 +29,7 @@ import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -42,8 +43,6 @@ public class DeployService {
     public static final int CHUNK_SIZE = 256 * 1024;
     public static final Duration FILE_ACK_TIMEOUT = Duration.ofMinutes(5);
     public static final Duration RUN_TIMEOUT = Duration.ofMinutes(10);
-    // 검증 모델은 관리자가 고른 저장소라 보드의 업로드 한도 대신 L2가 받는 최대 크기까지 받는다.
-    public static final int VERIFIED_FETCH_LIMIT_MB = 100;
     private static final int MAX_FILE_ATTEMPTS = 2;
 
     private final SessionRuntimeRegistry runtimeRegistry;
@@ -55,6 +54,11 @@ public class DeployService {
     private final SessionLifecycleService lifecycleService;
     private final BackgroundTasks backgroundTasks;
     private final TransactionTemplate transactionTemplate;
+
+    // 검증 모델은 관리자가 고른 저장소라 보드의 업로드 한도 대신 L2가 받는 최대 크기까지 받는다.
+    // L2의 ARTIFACT_MAX_BYTES와 맞춘다. 더 크면 받고 보내도 L2가 DISK_FULL로 거절한다.
+    @Value("${bori.github.verified-fetch-limit-mb:100}")
+    private int verifiedFetchLimitMb;
 
     private record DeployTarget(Long sessionId, String serialCode, String boardType, int limitMb, String source,
                                 String modelName, String format, String repoUrl, Long uploadId) {
@@ -102,7 +106,7 @@ public class DeployService {
                     var board = s.getCloudBoard();
                     boolean verified = s.isVerifiedModel();
                     return new DeployTarget(s.getId(), board.getSerialCode(), board.getBoardType().name().toLowerCase(),
-                            verified ? VERIFIED_FETCH_LIMIT_MB : board.getUploadLimitMb(),
+                            verified ? verifiedFetchLimitMb : board.getUploadLimitMb(),
                             verified ? "verified" : "upload",
                             verified ? s.getAiModel().getName() : s.getUpload().repoPath(),
                             verified ? s.getAiModel().getFormat() : s.getUpload().getModelFormat(),

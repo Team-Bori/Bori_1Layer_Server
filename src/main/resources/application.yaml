@@ -38,6 +38,8 @@ cors:
 bori:
   github:
     codeload-base-url: ${GITHUB_CODELOAD_BASE_URL:https://codeload.github.com}
+    # 검증 모델 저장소를 받는 최대 크기(MB). L2의 ARTIFACT_MAX_BYTES와 맞춘다. 학생 모델은 보드의 업로드 한도를 쓴다.
+    verified-fetch-limit-mb: ${VERIFIED_FETCH_LIMIT_MB:100}
 
   # 성능 지표(metric_sample) 보관 기간. 매일 04:30에 지난 샘플을 지운다.
   metric:
