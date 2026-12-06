@@ -8,6 +8,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.DigestOutputStream;
@@ -30,6 +31,7 @@ import org.springframework.stereotype.Component;
 public class ModelArchiveFetcher {
 
     private static final long MB = 1024 * 1024;
+    private static final int MANIFEST_MAX_BYTES = 64 * 1024;
 
     private final String codeloadBaseUrl;
     private final HttpClient httpClient = HttpClient.newBuilder()
@@ -41,8 +43,9 @@ public class ModelArchiveFetcher {
         this.codeloadBaseUrl = codeloadBaseUrl.replaceAll("/+$", "");
     }
 
-    // sizeBytes: 받은 zip(저장소 전체), folderBytes: bori.yaml이 있는 폴더 안 파일들의 원래 크기 합
-    public record FetchedArchive(Path path, long sizeBytes, String sha256, long folderBytes) {
+    // sizeBytes: 받은 zip(저장소 전체), folderBytes: bori.yaml이 있는 폴더 안 파일들의 원래 크기 합,
+    // format: bori.yaml의 format 값 (없으면 null)
+    public record FetchedArchive(Path path, long sizeBytes, String sha256, long folderBytes, String format) {
 
         public int folderMbCeil() {
             return (int) Math.max(1, (folderBytes + MB - 1) / MB);
@@ -68,8 +71,8 @@ public class ModelArchiveFetcher {
                 if (size < 0) {
                     throw new DeployFailure("저장소가 받을 수 있는 최대 크기 " + limitMb + " MB를 넘습니다.");
                 }
-                long folderBytes = measureFolder(file, repo.path());
-                return new FetchedArchive(file, size, HexFormat.of().formatHex(digest.digest()), folderBytes);
+                Folder folder = readFolder(file, repo.path());
+                return new FetchedArchive(file, size, HexFormat.of().formatHex(digest.digest()), folder.bytes(), folder.format());
             }
         } catch (DeployFailure e) {
             deleteQuietly(file);
@@ -102,12 +105,17 @@ public class ModelArchiveFetcher {
         return total;
     }
 
-    // zip 최상위 폴더({repo}-{ref}/) 아래, 링크가 가리키는 폴더에 bori.yaml이 있는지 보고 그 폴더의 크기를 잰다.
-    private long measureFolder(Path file, String path) throws DeployFailure {
+    private record Folder(long bytes, String format) {
+    }
+
+    // zip 최상위 폴더({repo}-{ref}/) 아래, 링크가 가리키는 폴더에 bori.yaml이 있는지 보고
+    // 그 폴더의 크기를 재고 bori.yaml의 format을 읽는다.
+    private Folder readFolder(Path file, String path) throws DeployFailure {
         String dir = path.isEmpty() ? "" : Pattern.quote(path + "/");
         Pattern manifest = Pattern.compile("^[^/]+/" + dir + "bori\\.ya?ml$");
         Pattern inFolder = Pattern.compile("^[^/]+/" + dir + ".+");
         boolean found = false;
+        String format = null;
         long total = 0;
         try (ZipFile zip = new ZipFile(file.toFile())) {
             var entries = zip.entries();
@@ -116,6 +124,9 @@ public class ModelArchiveFetcher {
                 String name = entry.getName();
                 if (manifest.matcher(name).matches()) {
                     found = true;
+                    try (InputStream in = zip.getInputStream(entry)) {
+                        format = readFormat(new String(in.readNBytes(MANIFEST_MAX_BYTES), StandardCharsets.UTF_8));
+                    }
                 }
                 if (!entry.isDirectory() && inFolder.matcher(name).matches()) {
                     // 중앙 디렉터리에 원래 크기가 있다. 없으면 압축된 크기라도 센다.
@@ -130,7 +141,24 @@ public class ModelArchiveFetcher {
                     ? "저장소 최상위에 bori.yaml이 없습니다."
                     : path + " 폴더에 bori.yaml이 없습니다.");
         }
-        return total;
+        return new Folder(total, format);
+    }
+
+    // L2와 같은 규칙: 한 줄에 "키: 값" 하나인 평평한 형식, " #" 뒤는 주석 (규격 §6)
+    static String readFormat(String manifest) {
+        for (String raw : manifest.split("\\R")) {
+            String line = raw.replaceFirst("\\s+#.*$", "").strip();
+            if (line.startsWith("#") || !line.contains(":")) {
+                continue;
+            }
+            String key = line.substring(0, line.indexOf(':')).strip();
+            String value = line.substring(line.indexOf(':') + 1).strip();
+            if (key.equals("format") && !value.isEmpty()) {
+                // 업로드 기록의 칸이 30자다
+                return value.length() > 30 ? value.substring(0, 30) : value;
+            }
+        }
+        return null;
     }
 
     private void deleteQuietly(Path file) {

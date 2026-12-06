@@ -78,6 +78,31 @@ class ModelArchiveFetcherTest {
     }
 
     @Test
+    void bori_yaml의_형식을_읽는다() throws Exception {
+        FetchedArchive archive = fetcher.fetch(GithubRepoUrl.parse("https://github.com/owner/repo/tree/main/models/small"), 100);
+        try {
+            assertThat(archive.format()).isEqualTo("tflite-micro");
+        } finally {
+            Files.deleteIfExists(archive.path());
+        }
+    }
+
+    @Test
+    void 형식_줄이_없거나_주석이_붙어도_읽는다() throws Exception {
+        zip = zip(entry("a/bori.yaml", "# 설명\nformat:   onnx   # 모델 형식\nmodel: m.onnx\n".getBytes()),
+                entry("b/bori.yaml", "firmware: m.bin\n".getBytes()));
+        FetchedArchive withFormat = fetcher.fetch(GithubRepoUrl.parse("https://github.com/owner/repo/tree/main/a"), 100);
+        FetchedArchive without = fetcher.fetch(GithubRepoUrl.parse("https://github.com/owner/repo/tree/main/b"), 100);
+        try {
+            assertThat(withFormat.format()).isEqualTo("onnx");
+            assertThat(without.format()).isNull();
+        } finally {
+            Files.deleteIfExists(withFormat.path());
+            Files.deleteIfExists(without.path());
+        }
+    }
+
+    @Test
     void 받는_상한을_넘으면_받지_않는다() {
         assertThatThrownBy(() -> fetcher.fetch(GithubRepoUrl.parse("https://github.com/owner/repo/tree/main/models/small"), 1))
                 .isInstanceOf(DeployFailure.class)

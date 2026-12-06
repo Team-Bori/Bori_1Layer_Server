@@ -47,7 +47,7 @@ public enum ErrorCode {
     SESSION_NOT_FOUND(HttpStatus.NOT_FOUND, "S001", "세션을 찾을 수 없습니다."),
     SESSION_ALREADY_ACTIVE(HttpStatus.CONFLICT, "S002", "이미 실행 중인 세션이 있습니다. 한 번에 하나의 보드만 사용할 수 있습니다."),
     SESSION_ALREADY_ENDED(HttpStatus.CONFLICT, "S003", "이미 끝난 세션입니다."),
-    INVALID_MODEL_SOURCE(HttpStatus.BAD_REQUEST, "S004", "검증 모델 또는 GitHub 링크(형식 포함) 중 하나를 입력해주세요."),
+    INVALID_MODEL_SOURCE(HttpStatus.BAD_REQUEST, "S004", "검증 모델 또는 GitHub 링크 중 하나를 입력해주세요."),
 
     // Queue
     QUEUE_NOT_NEEDED(HttpStatus.CONFLICT, "Q001", "지금 바로 접속할 수 있는 보드입니다."),

@@ -62,6 +62,10 @@ public class DeployService {
 
     private record DeployTarget(Long sessionId, String serialCode, String boardType, int limitMb, String source,
                                 String modelName, String format, String repoUrl, Long uploadId) {
+
+        DeployTarget withFormat(String format) {
+            return new DeployTarget(sessionId, serialCode, boardType, limitMb, source, modelName, format, repoUrl, uploadId);
+        }
     }
 
     public void start(Long sessionId) {
@@ -87,9 +91,18 @@ public class DeployService {
         }
         runtime.attachFile(archive.path(), archive.sha256(), archive.sizeBytes());
         if (target.uploadId() != null) {
-            // 한도를 넘어 거절하더라도 잰 크기는 내 업로드 기록에 남긴다
-            transactionTemplate.executeWithoutResult(status -> uploadRepository.findById(target.uploadId())
-                    .ifPresent(upload -> upload.updateActualSize(archive.folderMbCeil())));
+            // 학생 모델의 형식은 bori.yaml의 format을 따른다. 없으면 접수 때 값(대개 unknown)을 둔다.
+            if (archive.format() != null) {
+                target = target.withFormat(archive.format());
+            }
+            String format = target.format();
+            Long uploadId = target.uploadId();
+            // 한도를 넘어 거절하더라도 잰 크기와 형식은 내 업로드 기록에 남긴다
+            transactionTemplate.executeWithoutResult(status -> uploadRepository.findById(uploadId)
+                    .ifPresent(upload -> {
+                        upload.updateActualSize(archive.folderMbCeil());
+                        upload.updateFormat(format);
+                    }));
             // 검증 모델은 관리자가 고른 저장소라 보드 한도를 보지 않는다.
             if (archive.folderBytes() > (long) target.limitMb() * 1024 * 1024) {
                 String where = repo.path().isEmpty() ? "저장소" : repo.path() + " 폴더";

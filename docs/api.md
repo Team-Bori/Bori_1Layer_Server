@@ -47,12 +47,13 @@
 { "aiModelId": 1 }
 ```
 ```json
-{ "githubUrl": "https://github.com/owner/repo/tree/main/models/x", "modelFormat": "ONNX" }
+{ "githubUrl": "https://github.com/owner/repo/tree/main/models/x" }
 ```
 
 - 둘 중 하나만. 업로드는 공개 저장소. 링크는 저장소(`https://github.com/owner/repo`) 또는 폴더(`https://github.com/owner/repo/tree/main/models/x`)이고, 그 위치에 `bori.yaml` 필요 (`docs/protocol/l1-l2-websocket.md` §6).
-- 크기는 입력받지 않는다. 서버가 저장소를 받아 **링크가 가리키는 폴더**의 크기를 재고, 보드 업로드 한도를 넘으면 배포 첫 단계(`fetch`)에서 실패시킨다. 예전 화면이 보내는 `sizeMb`는 무시한다.
-- 내 업로드(`GET /api/cloud/me/uploads`)의 `sizeMb`는 잰 폴더 크기다 (받기 전에는 0).
+- 형식은 입력받지 않는다. 서버가 `bori.yaml`의 `format`을 읽는다 (없으면 `unknown`).
+- 크기는 입력받지 않는다. 서버가 저장소를 받아 **링크가 가리키는 폴더**의 크기를 재고, 보드 업로드 한도를 넘으면 배포 첫 단계(`fetch`)에서 실패시킨다. 예전 화면이 보내는 `sizeMb`는 무시하고, `modelFormat`은 `bori.yaml`에 `format`이 없을 때만 쓴다.
+- 내 업로드(`GET /api/cloud/me/uploads`)의 `sizeMb`는 잰 폴더 크기, `modelFormat`은 `bori.yaml`의 형식이다 (받기 전에는 0, `unknown`).
 - 주요 거절: `S002` 이미 세션 있음 · `B004` 접속 불가 · `B005` 사용 중 · `B006` 다른 사람 차례 · `Q003` 다른 보드 대기 중 · `M003` 지원 안 하는 모델 · `M002` 링크 형식.
 
 ### `MySession`

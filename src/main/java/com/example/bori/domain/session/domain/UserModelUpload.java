@@ -27,6 +27,9 @@ import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class UserModelUpload {
 
+    // bori.yaml을 읽기 전, 또는 bori.yaml에 format이 없을 때
+    public static final String UNKNOWN_FORMAT = "unknown";
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -63,6 +66,11 @@ public class UserModelUpload {
 
     public void updateActualSize(int sizeMb) {
         this.sizeMb = sizeMb;
+    }
+
+    // bori.yaml에서 읽은 형식
+    public void updateFormat(String modelFormat) {
+        this.modelFormat = modelFormat;
     }
 
     // "owner/repo"
