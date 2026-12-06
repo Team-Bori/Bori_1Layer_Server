@@ -34,7 +34,7 @@ const state = {
   queue: null,
   history: [],
   selectedBoardId: null,
-  choice: { kind: "verified", modelId: null, githubUrl: "", linkNote: "", modelFormat: "tflite-micro", sizeMb: 1 },
+  choice: { kind: "verified", modelId: null, githubUrl: "", linkNote: "", modelFormat: "tflite-micro" },
   samples: [],
   logs: [],
   ended: null,
@@ -184,7 +184,7 @@ async function startSession() {
   const c = state.choice;
   const body = c.kind === "verified"
     ? { aiModelId: c.modelId }
-    : { githubUrl: checkGithubLink(c.githubUrl).url, modelFormat: c.modelFormat, sizeMb: Number(c.sizeMb) };
+    : { githubUrl: checkGithubLink(c.githubUrl).url, modelFormat: c.modelFormat };
   await act("start", async () => {
     state.ended = null;
     state.samples = [];
@@ -451,7 +451,7 @@ function renderChooser() {
   models.append(el("label", { class: "model" }, [
     ownRadio,
     el("div", {}, [el("strong", {}, ["내 GitHub 저장소"]), el("div", { class: "muted" }, ["bori.yaml이 있는 공개 저장소나 폴더 링크"])]),
-    el("div", { class: "stat" }, [`최대 ${board.uploadLimitMb} MB`]),
+    el("div", { class: "stat" }, [`폴더 최대 ${board.uploadLimitMb} MB`]),
   ]));
 
   const parts = [el("header", {}, [el("h2", {}, ["2. 모델 고르기"]), el("span", { class: "muted" }, [board.name])]), models];
@@ -478,13 +478,10 @@ function renderChooser() {
       format.append(option);
     }
     format.addEventListener("change", () => { c.modelFormat = format.value; });
-    const size = el("input", { type: "number", min: "1", max: String(board.uploadLimitMb) });
-    size.value = c.sizeMb;
-    size.addEventListener("input", () => { c.sizeMb = size.value; clearError("start"); updateStart(); });
     parts.push(el("div", { class: "own" }, [
       el("label", {}, ["저장소 또는 폴더 링크", url]),
       hint,
-      el("div", { class: "row" }, [el("label", {}, ["형식", format]), el("label", {}, ["크기 (MB)", size])]),
+      el("label", {}, ["형식", format]),
     ]));
   }
 
@@ -534,7 +531,7 @@ function updateStart() {
   if (c.kind === "own") {
     const checked = checkGithubLink(c.githubUrl);
     if (!checked.note && c.linkNote) checked.note = c.linkNote;
-    ready = !!checked.url && Number(c.sizeMb) > 0;
+    ready = !!checked.url;
     if (hint) {
       hint.className = `link-hint ${checked.url ? (checked.note ? "fixed" : "ok") : c.githubUrl.trim() ? "bad" : ""}`;
       hint.textContent = checked.url
