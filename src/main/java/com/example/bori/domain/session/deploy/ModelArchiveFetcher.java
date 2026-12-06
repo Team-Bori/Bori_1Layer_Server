@@ -16,13 +16,15 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.util.HexFormat;
 import java.util.regex.Pattern;
+import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 // 공개 GitHub 저장소의 zip(기본 브랜치 또는 링크의 ref)을 임시 파일로 받는다 (규격 §6).
-// 학생이 입력한 크기는 믿지 않고, 받으면서 보드 업로드 한도를 넘는지 센다.
+// 받는 크기는 상한까지만 받고, 링크가 가리키는 폴더의 크기(압축 풀기 전 합)를 따로 잰다.
+// 보드의 업로드 한도는 저장소 전체가 아니라 이 폴더 크기로 본다 (DeployService).
 @Slf4j
 @Component
 public class ModelArchiveFetcher {
@@ -39,10 +41,11 @@ public class ModelArchiveFetcher {
         this.codeloadBaseUrl = codeloadBaseUrl.replaceAll("/+$", "");
     }
 
-    public record FetchedArchive(Path path, long sizeBytes, String sha256) {
+    // sizeBytes: 받은 zip(저장소 전체), folderBytes: bori.yaml이 있는 폴더 안 파일들의 원래 크기 합
+    public record FetchedArchive(Path path, long sizeBytes, String sha256, long folderBytes) {
 
-        public int sizeMbCeil() {
-            return (int) Math.max(1, (sizeBytes + MB - 1) / MB);
+        public int folderMbCeil() {
+            return (int) Math.max(1, (folderBytes + MB - 1) / MB);
         }
     }
 
@@ -63,10 +66,10 @@ public class ModelArchiveFetcher {
                 MessageDigest digest = MessageDigest.getInstance("SHA-256");
                 long size = copyWithLimit(body, file, digest, limitMb * MB);
                 if (size < 0) {
-                    throw new DeployFailure("저장소 크기가 업로드 한도 " + limitMb + " MB를 넘습니다.");
+                    throw new DeployFailure("저장소가 받을 수 있는 최대 크기 " + limitMb + " MB를 넘습니다.");
                 }
-                checkManifest(file, repo.path());
-                return new FetchedArchive(file, size, HexFormat.of().formatHex(digest.digest()));
+                long folderBytes = measureFolder(file, repo.path());
+                return new FetchedArchive(file, size, HexFormat.of().formatHex(digest.digest()), folderBytes);
             }
         } catch (DeployFailure e) {
             deleteQuietly(file);
@@ -99,20 +102,35 @@ public class ModelArchiveFetcher {
         return total;
     }
 
-    // zip 최상위 폴더({repo}-{ref}/) 아래, 링크가 가리키는 폴더의 bori.yaml
-    private void checkManifest(Path file, String path) throws DeployFailure {
+    // zip 최상위 폴더({repo}-{ref}/) 아래, 링크가 가리키는 폴더에 bori.yaml이 있는지 보고 그 폴더의 크기를 잰다.
+    private long measureFolder(Path file, String path) throws DeployFailure {
         String dir = path.isEmpty() ? "" : Pattern.quote(path + "/");
         Pattern manifest = Pattern.compile("^[^/]+/" + dir + "bori\\.ya?ml$");
+        Pattern inFolder = Pattern.compile("^[^/]+/" + dir + ".+");
+        boolean found = false;
+        long total = 0;
         try (ZipFile zip = new ZipFile(file.toFile())) {
-            boolean found = zip.stream().anyMatch(entry -> manifest.matcher(entry.getName()).matches());
-            if (!found) {
-                throw new DeployFailure(path.isEmpty()
-                        ? "저장소 최상위에 bori.yaml이 없습니다."
-                        : path + " 폴더에 bori.yaml이 없습니다.");
+            var entries = zip.entries();
+            while (entries.hasMoreElements()) {
+                ZipEntry entry = entries.nextElement();
+                String name = entry.getName();
+                if (manifest.matcher(name).matches()) {
+                    found = true;
+                }
+                if (!entry.isDirectory() && inFolder.matcher(name).matches()) {
+                    // 중앙 디렉터리에 원래 크기가 있다. 없으면 압축된 크기라도 센다.
+                    total += entry.getSize() >= 0 ? entry.getSize() : Math.max(0, entry.getCompressedSize());
+                }
             }
         } catch (IOException e) {
             throw new DeployFailure("받은 파일이 올바른 zip이 아닙니다.");
         }
+        if (!found) {
+            throw new DeployFailure(path.isEmpty()
+                    ? "저장소 최상위에 bori.yaml이 없습니다."
+                    : path + " 폴더에 bori.yaml이 없습니다.");
+        }
+        return total;
     }
 
     private void deleteQuietly(Path file) {

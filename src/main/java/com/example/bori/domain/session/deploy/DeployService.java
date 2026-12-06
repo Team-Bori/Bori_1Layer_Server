@@ -55,10 +55,10 @@ public class DeployService {
     private final BackgroundTasks backgroundTasks;
     private final TransactionTemplate transactionTemplate;
 
-    // 검증 모델은 관리자가 고른 저장소라 보드의 업로드 한도 대신 L2가 받는 최대 크기까지 받는다.
-    // L2의 ARTIFACT_MAX_BYTES와 맞춘다. 더 크면 받고 보내도 L2가 DISK_FULL로 거절한다.
-    @Value("${bori.github.verified-fetch-limit-mb:100}")
-    private int verifiedFetchLimitMb;
+    // 저장소 zip을 받는 최대 크기. L2의 ARTIFACT_MAX_BYTES와 맞춘다. 더 크면 받고 보내도 L2가 DISK_FULL로 거절한다.
+    // 보드의 업로드 한도는 저장소 전체가 아니라 링크가 가리키는 폴더 크기에 적용한다 (학생 모델만).
+    @Value("${bori.github.fetch-limit-mb:100}")
+    private int fetchLimitMb;
 
     private record DeployTarget(Long sessionId, String serialCode, String boardType, int limitMb, String source,
                                 String modelName, String format, String repoUrl, Long uploadId) {
@@ -80,20 +80,29 @@ public class DeployService {
         GithubRepoUrl repo = GithubRepoUrl.parse(target.repoUrl());
         FetchedArchive archive;
         try {
-            archive = archiveFetcher.fetch(repo, target.limitMb());
+            archive = archiveFetcher.fetch(repo, fetchLimitMb);
         } catch (DeployFailure e) {
             fail(runtime, DeployStep.FETCH, e.getMessage());
             return;
         }
         runtime.attachFile(archive.path(), archive.sha256(), archive.sizeBytes());
+        if (target.uploadId() != null) {
+            // 한도를 넘어 거절하더라도 잰 크기는 내 업로드 기록에 남긴다
+            transactionTemplate.executeWithoutResult(status -> uploadRepository.findById(target.uploadId())
+                    .ifPresent(upload -> upload.updateActualSize(archive.folderMbCeil())));
+            // 검증 모델은 관리자가 고른 저장소라 보드 한도를 보지 않는다.
+            if (archive.folderBytes() > (long) target.limitMb() * 1024 * 1024) {
+                String where = repo.path().isEmpty() ? "저장소" : repo.path() + " 폴더";
+                runtime.deleteFile();
+                fail(runtime, DeployStep.FETCH, String.format("%s 크기(%.1f MB)가 보드의 업로드 한도 %d MB를 넘습니다.",
+                        where, archive.folderBytes() / 1024.0 / 1024.0, target.limitMb()));
+                return;
+            }
+        }
         if (runtimeRegistry.get(sessionId).isEmpty()) {
             // 받는 동안 세션이 끝났다
             runtime.deleteFile();
             return;
-        }
-        if (target.uploadId() != null) {
-            transactionTemplate.executeWithoutResult(status -> uploadRepository.findById(target.uploadId())
-                    .ifPresent(upload -> upload.updateActualSize(archive.sizeMbCeil())));
         }
         progress(runtime, DeployStep.FETCH, StepState.DONE, null);
         sendDeploy(runtime, target, repo.path());
@@ -106,7 +115,7 @@ public class DeployService {
                     var board = s.getCloudBoard();
                     boolean verified = s.isVerifiedModel();
                     return new DeployTarget(s.getId(), board.getSerialCode(), board.getBoardType().name().toLowerCase(),
-                            verified ? verifiedFetchLimitMb : board.getUploadLimitMb(),
+                            board.getUploadLimitMb(),
                             verified ? "verified" : "upload",
                             verified ? s.getAiModel().getName() : s.getUpload().repoPath(),
                             verified ? s.getAiModel().getFormat() : s.getUpload().getModelFormat(),

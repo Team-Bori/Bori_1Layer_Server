@@ -2,7 +2,8 @@ package com.example.bori.domain.session.controller.dto;
 
 import jakarta.validation.constraints.Size;
 
-// 검증 모델이면 aiModelId만, 자체 학습 모델이면 githubUrl·modelFormat·sizeMb.
+// 검증 모델이면 aiModelId만, 자체 학습 모델이면 githubUrl·modelFormat.
+// sizeMb는 예전 화면 호환으로 받기만 하고 쓰지 않는다. 크기는 서버가 링크의 폴더를 받아서 잰다.
 public record SessionStartRequest(
         Long aiModelId,
 
@@ -20,7 +21,6 @@ public record SessionStartRequest(
     }
 
     public boolean isUpload() {
-        return aiModelId == null && githubUrl != null && modelFormat != null && !modelFormat.isBlank()
-                && sizeMb != null && sizeMb > 0;
+        return aiModelId == null && githubUrl != null && modelFormat != null && !modelFormat.isBlank();
     }
 }

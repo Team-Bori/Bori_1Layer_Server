@@ -45,7 +45,7 @@ public class UserModelUpload {
     @Column(name = "model_format", nullable = false, length = 30)
     private String modelFormat;
 
-    // 처음엔 학생이 입력한 값, 내려받은 뒤엔 실제 zip 크기(MB, 올림)
+    // 처음엔 0(아직 모름), 내려받은 뒤엔 링크가 가리키는 폴더 크기(MB, 올림)
     @Column(name = "size_mb", nullable = false)
     private int sizeMb;
 

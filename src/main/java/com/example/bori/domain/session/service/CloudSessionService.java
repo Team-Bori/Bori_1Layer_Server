@@ -82,11 +82,9 @@ public class CloudSessionService {
             session = BoardSession.withVerifiedModel(user, board, model, now);
         } else {
             String url = GithubRepoUrl.parse(request.githubUrl()).canonical();
-            if (request.sizeMb() > board.getUploadLimitMb()) {
-                throw new BusinessException(ErrorCode.UPLOAD_LIMIT_EXCEEDED);
-            }
+            // 크기는 아직 모른다(0). 배포가 저장소를 받으면서 폴더 크기를 재서 채우고 보드 한도를 본다.
             UserModelUpload upload = uploadRepository.save(
-                    new UserModelUpload(user, board, url, request.modelFormat().trim(), request.sizeMb()));
+                    new UserModelUpload(user, board, url, request.modelFormat().trim(), 0));
             session = BoardSession.withUpload(user, board, upload, now);
         }
         boardSessionRepository.saveAndFlush(session);

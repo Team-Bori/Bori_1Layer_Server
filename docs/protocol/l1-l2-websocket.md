@@ -429,7 +429,8 @@ L2                           L1
   - `https://github.com/{owner}/{repo}` → 기본 브랜치 zip, `bori.yaml`은 최상위 (`path: ""`)
   - `https://github.com/{owner}/{repo}/tree/{ref}/{폴더}` → `{ref}` zip, `bori.yaml`은 그 폴더 (`path: "{폴더}"`). 저장소 하나에 모델 여러 개를 둘 때 쓴다. `{ref}`는 슬래시 없는 브랜치·태그 이름만 받는다.
 - L1은 받은 zip 전체를 보낸다 (폴더 링크여도 저장소 전체).
-- 학생 모델은 받은 zip 크기가 보드의 `upload_limit_mb`를 넘으면 배포하지 않는다 (학생이 입력한 크기는 믿지 않는다). 검증 모델은 관리자가 고른 저장소라 보드 한도 대신 `bori.github.verified-fetch-limit-mb`(기본 100 MB, L2의 `ARTIFACT_MAX_BYTES`와 맞춘다)까지 받는다.
+- L1은 저장소 zip을 `bori.github.fetch-limit-mb`(기본 100 MB, L2의 `ARTIFACT_MAX_BYTES`와 맞춘다)까지 받는다.
+- 학생 모델은 **링크가 가리키는 폴더**의 크기(압축 풀기 전 합)가 보드의 `upload_limit_mb`를 넘으면 배포하지 않는다. 같은 저장소의 다른 폴더는 세지 않는다. 학생은 크기를 입력하지 않는다. 검증 모델은 관리자가 고른 저장소라 보드 한도를 보지 않는다.
 - 링크가 가리키는 위치에 `bori.yaml`이 있어야 한다. 없으면 배포 전에 L1이 거절한다. L1은 파일이 있는지만 보고 내용은 L2가 읽는다.
 - `bori.yaml` 안의 경로는 **`bori.yaml`이 있는 폴더 기준**이다.
 
