@@ -59,6 +59,9 @@ public class SessionRuntime {
         steps.put(step, state);
         if (message != null) {
             stepMessages.put(step, message);
+        } else if (state == StepState.DONE) {
+            // 진행 중에 보낸 안내("이전 작업을 마무리하는 중" 등)는 단계가 끝나면 지운다. 실패 사유는 남긴다.
+            stepMessages.remove(step);
         }
     }
 
