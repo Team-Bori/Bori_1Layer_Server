@@ -123,7 +123,9 @@ Authorization: Bearer <파이 토큰>
   "piSerial": "10000000a1b2c3d4",
   "boards": [
     { "serialCode": "1421022001387", "usbSlot": "USB-1" },
-    { "serialCode": "7C:DF:A1:0B:22:E4", "usbSlot": "USB-2" }
+    { "serialCode": "066FFF575285514867145826", "usbSlot": "USB-2",
+      "info": { "boardId": "stm32f469i_disco", "chip": "STM32F469NI", "firmwareId": "tflm_runtime",
+                "modelFormat": "BTF1", "modelRegionBytes": 1572864 } }
   ],
   "runningSessions": [
     { "sessionId": 1042, "serialCode": "1421022001387" }
@@ -133,9 +135,18 @@ Authorization: Bearer <파이 토큰>
 
 - `piSerial`이 토큰의 파이와 다르면 L1은 `error`(`PI_MISMATCH`)를 보내고 연결을 닫는다.
 - `boards`: 지금 USB-UART로 응답하는 보드 **전체**. `usbSlot`은 255자 이하 문자열 (`USB-1`, 장치 경로 등). 보드 식별은 `/dev/ttyUSB*` 순서가 아니라 시리얼 번호로 한다 (재부팅하면 순서가 바뀔 수 있다).
+- `info` (선택): L2가 보드에 물어 알아낸 사양. 보드가 응답하지 않거나 예전 L2면 없다. 모든 항목이 선택이다.
+
+| 필드 | 뜻 | 예 |
+|---|---|---|
+| `boardId` | 펌웨어가 알려 준 보드 이름 | `stm32f469i_disco`, `nucleo_f103rb`, `esp32` |
+| `chip` | 칩 | `STM32F469NI`, `ESP32` |
+| `firmwareId` | 보드에서 도는 펌웨어 | `tflm_runtime`, `mlp` |
+| `modelFormat` | 이 보드가 받는 모델 패키지 | `BTF1`, `MLP1` |
+| `modelRegionBytes` | 모델 칸 크기 (바이트) | `1572864` |
 
 L1이 하는 일:
-1. `boards`에 있고 DB에 등록된 보드 → `is_online = true`, `pi_id`·`usb_slot` 갱신 (다른 파이로 옮겨 꽂은 경우 포함). 슬롯은 L2 보고가 기준이라 DB에 `(pi_id, usb_slot)` 유니크 제약을 두지 않는다 (V3).
+1. `boards`에 있고 DB에 등록된 보드 → `is_online = true`, `pi_id`·`usb_slot` 갱신 (다른 파이로 옮겨 꽂은 경우 포함). `info`가 있으면 `reported_*` 칸에 저장한다 (관리자 보드 목록의 `reported`). 없으면 전에 받은 값을 둔다. 슬롯은 L2 보고가 기준이라 DB에 `(pi_id, usb_slot)` 유니크 제약을 두지 않는다 (V3).
 2. 이 파이에 등록돼 있는데 `boards`에 없는 보드 → `is_online = false`.
 3. DB에 없는 시리얼 → 무시하고 `hello_ack.unknownBoards`에 담아 돌려준다. **보드 등록은 관리자 화면에서만 한다.** 관리자가 나중에 그 시리얼을 등록하면 L1이 기억해 둔 보고로 바로 온라인이 된다.
 4. `runningSessions` 대조:
@@ -157,12 +168,13 @@ L1이 하는 일:
 ### `board_attached` / `board_detached` (L2 → L1)
 
 ```json
-{ "serialCode": "ABX00031-0921", "usbSlot": "USB-3" }
+{ "serialCode": "ABX00031-0921", "usbSlot": "USB-3", "info": { "boardId": "nucleo_f103rb", "firmwareId": "mlp" } }
 ```
 ```json
 { "serialCode": "ABX00031-0921", "reason": "unplugged" }
 ```
 
+- `board_attached.info`는 `hello.boards[].info`와 같다.
 - `reason`: `unplugged` (뽑힘) · `no_response` (꽂혀 있는데 UART 응답 없음). 지금 L2는 `unplugged`만 보낸다.
 - 실행 중인 보드가 뽑히면 L2는 `board_detached` 다음에 `session_ended`(`failed`)도 보낸다.
 - 실행 중인 보드가 `board_detached`되면 L1은 그 세션을 `failed`로 끝낸다.
@@ -242,7 +254,9 @@ L1이 하는 일:
 | `run` | 모델 실행 |
 
 - 첫 단계 "GitHub에서 가져오기"는 L1이 직접 하므로 L2 메시지가 없다.
-- `transfer`는 L2가 `done`만 보낸다 (`started`는 L1이 전송을 시작할 때 화면에 직접 표시). `file_ack ok` 뒤 순서: `transfer done → install started → install done → run started → run done`.
+- `transfer`는 보통 L2가 `done`만 보낸다 (`started`는 L1이 전송을 시작할 때 화면에 직접 표시). `file_ack ok` 뒤 순서: `transfer done → install started → install done → run started → run done`.
+- 보드가 앞 세션의 쓰기를 마무리하는 중이면 L2는 기다리는 동안 `transfer started`에 사유를 담아 보낼 수 있다 (`message: "보드가 이전 작업을 마무리하는 중입니다."`). L1은 그대로 화면에 보여 준다.
+- L1이 이미 끝낸 세션의 `deploy_progress`는 무시한다 (설치 도중 학생이 종료하면 L2는 쓰기를 마친 뒤에 남은 단계를 보고한다). 그 파이의 세션이 아니거나 모르는 세션이면 `error`(`SESSION_NOT_FOUND`).
 - `run`은 추론을 한 번 돌려 모델이 도는지 확인한다 (1초 이내).
 - `state`: `started` · `done` · `failed`. `failed`면 `message`에 이유를 담고, 이어서 `session_ended`(`reason: "failed"`)를 보낸다.
 - `failed`의 `message`는 `"<이유> (<코드>)"` 모양이고 화면에 그대로 보여 준다. 이어지는 `session_ended.error`도 같은 문자열이다.
@@ -250,20 +264,21 @@ L1이 하는 일:
 | step | 코드 | 뜻 |
 |---|---|---|
 | install | `INVALID_PACKAGE` | `bori.yaml` 없음, `firmware` 항목 없음, 파일 없음, BTF1 아님, 손상 |
-| install | `UNSUPPORTED_FORMAT` | MLP1 패키지 |
-| install | `MODEL_OVERSIZE` | 모델 칸(2MB)보다 큼 |
+| install | `UNSUPPORTED_FORMAT` | 보드와 패키지 형식이 맞지 않음 (`tflm_runtime` 보드에 MLP1, `mlp` 보드에 BTF1) |
+| install | `MODEL_OVERSIZE` | 그 보드의 모델 칸보다 큼 (§6 표) |
 | install | `FIRMWARE_MISMATCH` | 보드 펌웨어가 `tflm_runtime`이 아님 |
 | install | `BOARD_SILENT` | 보드가 응답하지 않음 |
-| install | `ESPTOOL_MISSING` | 파이에 쓰기 도구가 없음 |
-| install | `FLASH_FAILED` / `FLASH_TIMEOUT` | 쓰기 실패 / 4분 초과 |
+| install | `ESPTOOL_MISSING` | 파이에 ESP32 쓰기 도구가 없음 (STM32는 `FLASH_FAILED`로 온다) |
+| install | `FLASH_FAILED` / `FLASH_TIMEOUT` | 쓰기 실패 / 시간 초과 (ESP32 4분, STM32 5분) |
 | install | `BOOT_CHECK_FAILED` | 쓴 뒤 보드가 그 모델로 올라오지 않음 |
 | install | `MODEL_LOAD_FAILED` | 보드가 모델을 불러오지 못함 (지원하지 않는 연산, 메모리 부족 등) |
 | install | `DEPLOY_FAILED` | 그 밖의 오류 |
-| install | (코드 없음) | ESP32가 아닌 보드 |
+| install | `BOARD_NOT_SUPPORTED` | 모델 칸 위치를 모르는 STM32 보드, 또는 시리얼과 굽는 ST-LINK가 따로인 브리지 보드 |
+| install | (코드 없음) | L2에 어댑터가 없는 기종 (Jetson, SBC 등) |
 | run | `MODEL_NOT_LOADED` / `INVOKE_FAILED` / `UART_FAILED` | 추론 실패 |
 
 - `install`이 쓰기 도중 실패하면 보드의 모델 상태를 장담할 수 없다. 다음 배포가 성공하면 정상으로 돌아온다.
-- MCU `install`은 실기 기준 5~21초 (패키지 3KB~1.3MB), 같은 모델이 이미 올라가 있으면 쓰지 않아 바로 끝난다. 쓰는 도중에는 `stop`이 와도 쓰기를 마친 뒤에 끝낸다.
+- MCU `install`은 실기 기준 ESP32 5~21초, STM32F469 7~40초 (패키지 3KB~1.3MB), 같은 모델이 이미 올라가 있으면 쓰지 않아 바로 끝난다. 쓰는 도중에는 `stop`이 와도 쓰기를 마친 뒤에 끝낸다.
 - `run`이 `done`이 되면 L1은 세션을 "실행 중"으로 보고 15분 유휴 타이머를 시작한다.
 
 ### `metric` (L2 → L1)
@@ -414,7 +429,7 @@ L2                           L1
   - `https://github.com/{owner}/{repo}` → 기본 브랜치 zip, `bori.yaml`은 최상위 (`path: ""`)
   - `https://github.com/{owner}/{repo}/tree/{ref}/{폴더}` → `{ref}` zip, `bori.yaml`은 그 폴더 (`path: "{폴더}"`). 저장소 하나에 모델 여러 개를 둘 때 쓴다. `{ref}`는 슬래시 없는 브랜치·태그 이름만 받는다.
 - L1은 받은 zip 전체를 보낸다 (폴더 링크여도 저장소 전체).
-- 받은 zip 크기가 보드의 `upload_limit_mb`를 넘으면 배포하지 않는다 (학생이 입력한 크기는 믿지 않는다).
+- 학생 모델은 받은 zip 크기가 보드의 `upload_limit_mb`를 넘으면 배포하지 않는다 (학생이 입력한 크기는 믿지 않는다). 검증 모델은 관리자가 고른 저장소라 보드 한도 대신 100 MB(L2가 받는 최대 크기)까지 받는다.
 - 링크가 가리키는 위치에 `bori.yaml`이 있어야 한다. 없으면 배포 전에 L1이 거절한다. L1은 파일이 있는지만 보고 내용은 L2가 읽는다.
 - `bori.yaml` 안의 경로는 **`bori.yaml`이 있는 폴더 기준**이다.
 
@@ -425,17 +440,32 @@ model: models/model.onnx
 run: python3 run.py     # 보드에서 실행할 명령
 ```
 ```yaml
-# MCU (ESP32)
+# MCU (ESP32, STM32)
 format: tflite-micro
-firmware: default_model.bin   # BTF1 모델 패키지
+firmware: default_model.bin   # 모델 패키지 (BTF1 또는 MLP1)
 ```
 
-- MCU는 지금 **ESP32 + `tflm_runtime` 펌웨어**만 지원한다. `firmware`는 펌웨어 이미지가 아니라 **BTF1 모델 패키지**이고, L2는 BTF1 검증을 거쳐 보드의 모델 파티션(`0x200000`)에만 쓴다. 펌웨어 자체는 바꾸지 않는다 (잘못된 펌웨어를 쓰면 원격으로 되돌리기 어렵다). BTF1이 아니거나 ESP32가 아니면 L2는 `install` 단계 `failed`로 보고한다.
+- `firmware`는 펌웨어 이미지가 아니라 **모델 패키지**다. L2는 패키지를 검증한 뒤 보드의 모델 칸에만 쓴다. 펌웨어 자체는 바꾸지 않는다 (잘못된 펌웨어를 쓰면 원격으로 되돌리기 어렵다). 맞지 않으면 `install` 단계 `failed`로 보고한다 (§5 코드 표).
+- 지원하는 MCU (보드가 알려 주는 `boardId`로 L2가 모델 칸을 찾는다):
+
+| 보드 | `boardId` | 펌웨어 | 패키지 | 모델 칸 | 쓰는 방법 |
+|---|---|---|---|---|---|
+| ESP32 (CH9102) | `esp32` | `tflm_runtime` | BTF1 | 2 MB | esptool, `0x200000` |
+| NUCLEO-F767ZI | `nucleo_f767zi` | `tflm_runtime` | BTF1 | 1.5 MB | ST-LINK (openocd) |
+| STM32F469I-DISCO | `stm32f469i_disco` | `tflm_runtime` | BTF1 | 1.5 MB | ST-LINK (openocd) |
+| NUCLEO-L476RG, 32L476GDISCOVERY | `nucleo_l476rg`, `stm32l476g_disco` | `tflm_runtime` | BTF1 | 640 KB | ST-LINK (openocd) |
+| NUCLEO-F446RE | `nucleo_f446re` | `tflm_runtime` | BTF1 | 256 KB | ST-LINK (openocd) |
+| NUCLEO-F103RB | `nucleo_f103rb` | `mlp` | MLP1 (64-16-10) | 16 KB | ST-LINK (openocd) |
+
+- 브리지 보드(F407VE, 32F411EDISCOVERY, STM32F4DISCOVERY, Dragon F103VC)는 시리얼과 굽는 ST-LINK가 따로라서 아직 쓰지 않는다 (`BOARD_NOT_SUPPORTED`). 측정(`run`)은 된다.
+- `mlp` 펌웨어에는 평가 명령이 없어 `accuracyPct`가 항상 `null`이다.
+- 256 KB·640 KB 보드에는 평가 샘플을 줄인 패키지가 따로 있다 (STM32 파트 `models/*/package_256k.bin` 등). 어느 패키지를 보낼지는 아직 `bori.yaml`로 고를 수 없다 (§8).
+- 한 파이에서 여러 보드에 동시에 쓸 수 있다.
 - BTF1 형식은 [Bori_ESP32 `docs/PACKAGE_FORMAT.md`](https://github.com/Team-Bori/Bori_ESP32/blob/main/docs/PACKAGE_FORMAT.md). 패키지 안에 정확도 평가 샘플이 들어 있어 L2가 `accuracyPct`를 계산한다.
 - 검증 모델 예: `https://github.com/Team-Bori/Bori_ESP32/tree/main/models/person_detection_int8` (BTF1 모델 폴더마다 `bori.yaml`이 있다).
 
 - L2는 zip을 풀어 `bori.yaml`을 읽고 설치·실행한다. 실행 결과에서 지표를 어떻게 뽑는지는 L2↔L3 규격에서 정한다.
-- L2가 `bori.yaml`을 읽는 규칙: 한 줄에 `키: 값` 하나인 평평한 형식만 읽는다 (중첩·목록 X, ` #` 뒤는 주석). MCU는 `firmware`를 쓰고 없으면 `model`을 쓴다. 가리키는 파일은 저장소 안에 있어야 하고 2 MB 이하여야 한다.
+- L2가 `bori.yaml`을 읽는 규칙: 한 줄에 `키: 값` 하나인 평평한 형식만 읽는다 (중첩·목록 X, ` #` 뒤는 주석). MCU는 `firmware`를 쓰고 없으면 `model`을 쓴다. 가리키는 파일은 저장소 안에 있어야 하고 2 MB 이하여야 한다 (그 보드의 모델 칸이 더 작으면 설치 단계에서 `MODEL_OVERSIZE`).
 
 ---
 
@@ -446,11 +476,16 @@ firmware: default_model.bin   # BTF1 모델 패키지
 ```
 pip install websockets
 python3 tools/fake-l2/fake_l2.py --url ws://localhost:8080/ws/l2 --token <토큰> \
-    --pi-serial <파이 시리얼> --board <보드 시리얼>:USB-1:jetson --board <시리얼>:USB-2:mcu
+    --pi-serial <파이 시리얼> --board <보드 시리얼>:USB-1:jetson --board <시리얼>:USB-2:mcu \
+    --board-info <시리얼>:stm32f469i_disco:tflm_runtime:BTF1:1572864
 ```
+
+`--board-info`를 주면 그 보드의 `hello.boards[].info`를 채운다 (선택).
 
 ## 8. 정해지지 않은 것
 
 - 비공개 GitHub 저장소 지원 여부
 - `metric_sample` 보관 기간 (제안: 30일)
 - L2↔L3 UART 규격 (`bori.yaml`의 `run` 결과에서 지표·정확도를 뽑는 방법 포함)
+- 보드 크기별 패키지 고르기 (`bori.yaml`에 보드별 `firmware`를 적는 방법)
+- `info`로 접수 단계에서 맞지 않는 모델 미리 거르기 (모델 쪽에 형식·크기 정보가 먼저 필요)
