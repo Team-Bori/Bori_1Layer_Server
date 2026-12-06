@@ -46,4 +46,13 @@ class GithubRepoUrlTest {
             assertThatThrownBy(() -> GithubRepoUrl.parse(bad)).as(bad).isInstanceOf(BusinessException.class);
         }
     }
+
+    @Test
+    void 거절_문구는_받는_두_형식을_알려준다() {
+        // 학생이 bori.yaml 파일 링크(blob)를 넣었을 때 폴더 링크도 된다는 걸 알 수 있어야 한다
+        assertThatThrownBy(() -> GithubRepoUrl.parse("https://github.com/o/r/blob/main/models/x/bori.yaml"))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("https://github.com/계정/저장소/tree/브랜치/폴더")
+                .hasMessageContaining("파일 링크");
+    }
 }

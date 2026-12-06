@@ -38,7 +38,8 @@ public enum ErrorCode {
 
     // AI model
     MODEL_NOT_FOUND(HttpStatus.NOT_FOUND, "M001", "모델을 찾을 수 없습니다."),
-    INVALID_GITHUB_URL(HttpStatus.BAD_REQUEST, "M002", "https://github.com/사용자/저장소 형식이어야 합니다."),
+    INVALID_GITHUB_URL(HttpStatus.BAD_REQUEST, "M002",
+            "GitHub 링크는 https://github.com/계정/저장소 또는 https://github.com/계정/저장소/tree/브랜치/폴더 형식이어야 합니다. 파일 링크(blob)는 받지 않습니다."),
     MODEL_NOT_SUPPORTED(HttpStatus.BAD_REQUEST, "M003", "이 보드에서 지원하지 않는 모델입니다."),
     UPLOAD_LIMIT_EXCEEDED(HttpStatus.BAD_REQUEST, "M004", "보드의 업로드 한도를 넘습니다."),
 
