@@ -34,14 +34,15 @@ const state = {
   queue: null,
   history: [],
   selectedBoardId: null,
-  choice: { kind: "verified", modelId: null, githubUrl: "", modelFormat: "tflite-micro", sizeMb: 1 },
+  choice: { kind: "verified", modelId: null, githubUrl: "", linkNote: "", modelFormat: "tflite-micro", sizeMb: 1 },
   samples: [],
   logs: [],
   ended: null,
   chartKey: "latencyMs",
   socket: "closed",
   busy: false,
-  error: "",
+  // 실패한 동작과 그 이유. 화면 위쪽이 아니라 누른 버튼 바로 밑에 보여 준다.
+  error: null,
   signup: false,
 };
 
@@ -183,8 +184,8 @@ async function startSession() {
   const c = state.choice;
   const body = c.kind === "verified"
     ? { aiModelId: c.modelId }
-    : { githubUrl: c.githubUrl.trim(), modelFormat: c.modelFormat, sizeMb: Number(c.sizeMb) };
-  await act(async () => {
+    : { githubUrl: checkGithubLink(c.githubUrl).url, modelFormat: c.modelFormat, sizeMb: Number(c.sizeMb) };
+  await act("start", async () => {
     state.ended = null;
     state.samples = [];
     state.logs = [];
@@ -195,32 +196,32 @@ async function startSession() {
 }
 
 async function endSession() {
-  await act(() => api("POST", `/api/cloud/sessions/${state.session.id}/end`));
+  await act("end", () => api("POST", `/api/cloud/sessions/${state.session.id}/end`));
 }
 
 async function joinQueue() {
-  await act(async () => {
+  await act("queue", async () => {
     state.queue = await api("POST", `/api/cloud/boards/${selectedBoard().id}/queue`);
     await loadAll();
   });
 }
 
 async function leaveQueue() {
-  await act(async () => {
+  await act("leave", async () => {
     await api("DELETE", "/api/cloud/queue");
     await loadAll();
   });
 }
 
-async function act(work) {
+async function act(action, work) {
   state.busy = true;
-  state.error = "";
+  state.error = null;
   render();
   try {
     await work();
   } catch (error) {
     if (error.status === 401) return showLogin();
-    state.error = error.message;
+    state.error = { action, message: error.message, at: Date.now() };
   } finally {
     state.busy = false;
     render();
@@ -363,7 +364,6 @@ function renderBanner() {
   const box = document.getElementById("banner");
   if (!box) return;
   const parts = [];
-  if (state.error) parts.push(el("div", { class: "banner bad" }, [state.error]));
   const q = state.queue;
   if (q && !state.session) {
     const text = q.state === "READY"
@@ -371,7 +371,7 @@ function renderBanner() {
       : `${q.boardName} 대기 ${q.position}번째 (최대 ${q.capacity}명)`;
     const cancel = el("button", { class: "link", type: "button" }, ["대기 취소"]);
     cancel.addEventListener("click", leaveQueue);
-    parts.push(el("div", { class: `banner ${q.state === "READY" ? "ok" : "info"}` }, [text, " ", cancel]));
+    parts.push(el("div", { class: `banner ${q.state === "READY" ? "ok" : "info"}` }, [text, " ", withError(cancel, "leave")]));
   }
   box.replaceChildren(...parts);
   box.style.display = parts.length ? "grid" : "none";
@@ -401,7 +401,7 @@ function renderBoards() {
     button.addEventListener("click", () => {
       state.selectedBoardId = board.id;
       state.choice.modelId = null;
-      state.error = "";
+      state.error = null;
       renderBoards();
       renderChooser();
       renderBanner();
@@ -458,7 +458,19 @@ function renderChooser() {
   if (c.kind === "own") {
     const url = el("input", { type: "url", placeholder: "https://github.com/계정/저장소/tree/main/폴더" });
     url.value = c.githubUrl;
-    url.addEventListener("input", () => { c.githubUrl = url.value; updateStart(); });
+    const hint = el("p", { class: "link-hint", id: "link-hint" });
+    url.addEventListener("input", () => { c.githubUrl = url.value; c.linkNote = ""; clearError("start"); updateStart(); });
+    // 파일 링크 등을 고친 링크로 바꿔 보여 준다. 입력 중에 바꾸면 커서가 튀어서 칸을 벗어날 때 바꾼다.
+    url.addEventListener("blur", () => {
+      const checked = checkGithubLink(url.value);
+      if (checked.url && checked.url !== url.value.trim()) {
+        // 고친 뒤에도 무엇을 바꿨는지 남겨 둔다 (다음 입력 때 지운다)
+        c.linkNote = checked.note || "링크 모양을 고쳤습니다";
+        url.value = checked.url;
+        c.githubUrl = checked.url;
+        updateStart();
+      }
+    });
     const format = el("select", {});
     for (const f of FORMATS) {
       const option = el("option", { value: f }, [f]);
@@ -468,20 +480,21 @@ function renderChooser() {
     format.addEventListener("change", () => { c.modelFormat = format.value; });
     const size = el("input", { type: "number", min: "1", max: String(board.uploadLimitMb) });
     size.value = c.sizeMb;
-    size.addEventListener("input", () => { c.sizeMb = size.value; updateStart(); });
+    size.addEventListener("input", () => { c.sizeMb = size.value; clearError("start"); updateStart(); });
     parts.push(el("div", { class: "own" }, [
       el("label", {}, ["저장소 또는 폴더 링크", url]),
+      hint,
       el("div", { class: "row" }, [el("label", {}, ["형식", format]), el("label", {}, ["크기 (MB)", size])]),
     ]));
   }
 
   const start = el("button", { class: "primary", type: "button", id: "start" }, ["보드에 올리고 실행"]);
   start.addEventListener("click", startSession);
-  const actions = el("div", { class: "actions" }, [start]);
+  const actions = el("div", { class: "actions" }, [withError(start, "start")]);
   if (["BUSY", "RESERVED"].includes(board.availability) && !state.queue) {
     const wait = el("button", { class: "ghost", type: "button" }, ["대기 등록"]);
     wait.addEventListener("click", joinQueue);
-    actions.append(wait);
+    actions.append(withError(wait, "queue"));
   }
   if (state.busy) actions.append(el("span", { class: "muted" }, [el("span", { class: "spinner" }), " 요청 중"]));
   parts.push(actions);
@@ -489,13 +502,90 @@ function renderChooser() {
   updateStart();
 }
 
+// 실패한 버튼은 테두리를 빨갛게 하고, 실패한 그 순간에만 살짝 흔든다. 이유는 버튼 바로 밑에 작게 쓴다.
+function withError(button, action) {
+  const error = state.error && state.error.action === action ? state.error : null;
+  const wrap = el("div", { class: "btn-wrap" }, [button]);
+  if (!error) return wrap;
+  button.classList.add("btn-error");
+  if (Date.now() - error.at < 600) button.classList.add("shake");
+  wrap.append(el("p", { class: "btn-msg", id: `btn-msg-${action}` }, [error.message]));
+  return wrap;
+}
+
+// 입력을 고치기 시작하면 지난 실패 표시는 지운다.
+function clearError(action) {
+  if (!state.error || state.error.action !== action) return;
+  state.error = null;
+  const msg = document.getElementById(`btn-msg-${action}`);
+  if (msg) {
+    msg.previousElementSibling.classList.remove("btn-error", "shake");
+    msg.remove();
+  }
+}
+
 function updateStart() {
   const start = document.getElementById("start");
   if (!start) return;
   const board = selectedBoard();
   const c = state.choice;
-  const ready = c.kind === "verified" ? c.modelId != null : /^https:\/\/github\.com\/[^/]+\/[^/]+/.test(c.githubUrl.trim()) && Number(c.sizeMb) > 0;
+  let ready = c.kind === "verified" ? c.modelId != null : false;
+  const hint = document.getElementById("link-hint");
+  if (c.kind === "own") {
+    const checked = checkGithubLink(c.githubUrl);
+    if (!checked.note && c.linkNote) checked.note = c.linkNote;
+    ready = !!checked.url && Number(c.sizeMb) > 0;
+    if (hint) {
+      hint.className = `link-hint ${checked.url ? (checked.note ? "fixed" : "ok") : c.githubUrl.trim() ? "bad" : ""}`;
+      hint.textContent = checked.url
+        ? `${checked.note ? `${checked.note}. ` : ""}${checked.folder ? `${checked.folder} 폴더` : "저장소 최상위"}의 bori.yaml을 씁니다.`
+        : checked.problem || "저장소 링크나 bori.yaml이 있는 폴더 링크를 넣으세요.";
+    }
+  }
   start.disabled = state.busy || !board || !canStart(board) || !ready;
+}
+
+// L1(GithubRepoUrl)과 같은 규칙으로 링크를 미리 본다. 고칠 수 있는 모양은 고친 링크를 돌려준다.
+// 결과: { url, folder, note } 또는 { problem }
+const GH_NAME = /^[A-Za-z0-9._-]{1,100}$/;
+const GH_OWNER = /^[A-Za-z0-9-]{1,39}$/;
+
+function checkGithubLink(raw) {
+  let text = (raw || "").trim();
+  if (!text) return { problem: "" };
+  const notes = [];
+  if (/^(www\.)?github\.com\//i.test(text)) text = `https://${text}`;
+  text = text.replace(/^http:\/\//i, "https://").replace(/^https:\/\/www\.github\.com\//i, "https://github.com/");
+  if (/[?#]/.test(text)) {
+    text = text.replace(/[?#].*$/, "");
+    notes.push("주소 뒤의 ?·# 부분을 뗐습니다");
+  }
+  if (/^https:\/\/raw\.githubusercontent\.com\//i.test(text)) {
+    return { problem: "파일 다운로드 링크입니다. GitHub에서 bori.yaml이 있는 폴더를 열고 그 주소를 넣으세요." };
+  }
+  const match = /^https:\/\/github\.com\/(.+)$/.exec(text);
+  if (!match) return { problem: "https://github.com/ 으로 시작하는 GitHub 링크여야 합니다." };
+  const parts = match[1].replace(/\/+$/, "").split("/");
+  const [owner, repoRaw, kind, ref, ...rest] = parts;
+  const repo = (repoRaw || "").replace(/\.git$/, "");
+  if (!owner || !repo) return { problem: "저장소 이름까지 넣어야 합니다: https://github.com/계정/저장소" };
+  if (!GH_OWNER.test(owner) || !GH_NAME.test(repo)) return { problem: "계정·저장소 이름에는 영문, 숫자, . _ - 만 쓸 수 있습니다." };
+  const base = `https://github.com/${owner}/${repo}`;
+  if (!kind) return { url: base, folder: "", note: notes.join(", ") };
+  if (kind === "blob") {
+    if (!ref || !rest.length) return { problem: "파일 링크입니다. bori.yaml이 있는 폴더 링크를 넣으세요." };
+    // 파일 링크면 그 파일이 들어 있는 폴더 링크로 바꾼다 (bori.yaml을 눌러 주소를 복사한 경우)
+    rest.pop();
+    notes.push("파일 링크라서 그 파일이 있는 폴더 링크로 바꿨습니다");
+  } else if (kind !== "tree") {
+    return { problem: `GitHub의 ${kind} 페이지 링크입니다. 저장소나 폴더 링크를 넣으세요.` };
+  }
+  if (!ref) return { url: base, folder: "", note: notes.join(", ") };
+  if (!GH_NAME.test(ref)) return { problem: "브랜치 이름에는 영문, 숫자, . _ - 만 쓸 수 있습니다 (/ 가 들어간 브랜치는 안 됩니다)." };
+  const bad = rest.find((segment) => !GH_NAME.test(segment) || segment === "." || segment === "..");
+  if (bad !== undefined) return { problem: `폴더 이름 "${bad}"에는 영문, 숫자, . _ - 만 쓸 수 있습니다.` };
+  const folder = rest.join("/");
+  return { url: `${base}/tree/${ref}${folder ? `/${folder}` : ""}`, folder, note: notes.join(", ") };
 }
 
 // 지표는 1초마다 온다. 카드 전체를 다시 만들면 누르던 버튼이 바뀌어 클릭이 사라지므로,
@@ -546,7 +636,7 @@ function buildSession(box, view, key) {
     head.append(el("div", { class: "actions", style: "margin:0" }, [
       el("span", { class: `badge ${session.phase === "RUNNING" ? "ok" : "info"}` }, [phase]),
       el("span", { class: "muted", id: "idle" }, [idleText(session)]),
-      end,
+      withError(end, "end"),
     ]));
   }
 

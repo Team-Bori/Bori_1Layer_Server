@@ -125,6 +125,10 @@ input:focus, select:focus { outline: 2px solid var(--accent-wash); border-color:
 .model .stat { color: var(--muted); font-size: 12px; text-align: right; }
 .own { display: grid; gap: 10px; margin-top: 4px; padding: 12px; border: 1px dashed var(--line); border-radius: 10px; }
 .own .row { display: grid; grid-template-columns: 1fr 120px; gap: 10px; }
+.link-hint { font-size: 12px; color: var(--muted); margin-top: -4px; word-break: break-all; }
+.link-hint.ok { color: var(--ok); }
+.link-hint.fixed { color: var(--accent); }
+.link-hint.bad { color: var(--bad); }
 .actions { display: flex; gap: 10px; align-items: center; margin-top: 14px; flex-wrap: wrap; }
 
 /* ── 세션 ── */
@@ -180,3 +184,20 @@ th { text-align: left; color: var(--muted); font-weight: 600; font-size: 12px; p
 td { padding: 8px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
 tr:last-child td { border-bottom: none; }
 .empty { color: var(--muted); font-size: 14px; padding: 16px 0; text-align: center; }
+
+/* ── 버튼 실패 표시 ── */
+.btn-wrap { display: inline-grid; gap: 4px; justify-items: start; }
+.session-head .btn-wrap { justify-items: end; }
+button.btn-error { border-color: var(--bad) !important; box-shadow: 0 0 0 3px var(--bad-wash); }
+button.primary.btn-error { border: 1px solid var(--bad); }
+.btn-msg { font-size: 12px; color: var(--bad); max-width: 320px; line-height: 1.4; }
+.session-head .btn-msg { text-align: right; }
+.shake { animation: shake 0.35s ease-in-out 1; }
+@keyframes shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-3px); }
+  40% { transform: translateX(3px); }
+  60% { transform: translateX(-2px); }
+  80% { transform: translateX(2px); }
+}
+@media (prefers-reduced-motion: reduce) { .shake { animation: none; } }
