@@ -252,6 +252,13 @@ async function boot() {
     if (!state.session && !state.busy) refreshBoards();
   }, 10_000);
   for (const name of ["pointerdown", "keydown"]) document.addEventListener(name, noteActivity, { passive: true });
+  let resizeTimer = null;
+  window.addEventListener("resize", () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      if (sessionView && document.getElementById("session")) renderSession();
+    }, 150);
+  });
 }
 
 async function refreshBoards() {
@@ -562,10 +569,15 @@ function buildSession(box, view, key) {
     refs.tiles = el("div", { class: "tiles" });
     refs.chart = el("div", {});
     parts.push(
-      el("header", { style: "display:flex;justify-content:space-between;align-items:center;margin-top:6px" }, [refs.count, tabs]),
+      refs.count,
       refs.tiles,
-      refs.chart,
-      el("p", { class: "muted", style: "font-size:12px" }, ["MCU는 CPU·온도·전력을 재지 않습니다. 정확도는 평가가 끝난 뒤부터 나옵니다."]),
+      el("div", { class: "chart-box" }, [
+        refs.chart,
+        el("div", { class: "chart-foot" }, [
+          el("p", { class: "muted" }, ["MCU는 CPU·온도·전력을 재지 않습니다. 정확도는 평가가 끝난 뒤부터 나옵니다."]),
+          tabs,
+        ]),
+      ]),
     );
   }
   refs.log = el("div", { class: "log" });
@@ -595,7 +607,7 @@ function updateSession(view) {
     v.count.textContent = `실시간 지표 · ${samples.length}개`;
     v.tiles.replaceChildren(...METRICS.map((m) =>
       el("div", { class: "tile" }, [el("small", {}, [m.label]), el("b", {}, [fmt(latest[m.key], m.digits)]), el("span", {}, [latest[m.key] == null ? "" : m.unit])])));
-    v.chart.replaceChildren(chart(samples, METRICS.find((m) => m.key === state.chartKey)));
+    v.chart.replaceChildren(chart(samples, METRICS.find((m) => m.key === state.chartKey), v.chart.clientWidth));
   }
   const stick = v.log.scrollHeight - v.log.scrollTop - v.log.clientHeight < 24;
   v.log.replaceChildren(...(logs.length
@@ -605,12 +617,16 @@ function updateSession(view) {
   if (stick) v.log.scrollTop = v.log.scrollHeight;
 }
 
-function chart(samples, metric) {
+// 그래프를 실제 칸 너비로 그린다. 고정 너비로 그려 늘리면 글자까지 가로로 늘어난다.
+function chart(samples, metric, width) {
   const NS = "http://www.w3.org/2000/svg";
+  const W = Math.max(320, Math.round(width || 600));
+  const H = 180;
   const svg = document.createElementNS(NS, "svg");
   svg.setAttribute("class", "chart");
-  svg.setAttribute("viewBox", "0 0 600 180");
-  svg.setAttribute("preserveAspectRatio", "none");
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.setAttribute("width", W);
+  svg.setAttribute("height", H);
   const points = samples.filter((s) => s[metric.key] != null);
   const add = (tag, attrs, text) => {
     const node = document.createElementNS(NS, tag);
@@ -620,7 +636,7 @@ function chart(samples, metric) {
     return node;
   };
   if (points.length < 2) {
-    add("text", { x: 300, y: 95, "text-anchor": "middle" }, points.length ? "값을 더 모으는 중" : `${metric.label} 값이 아직 없습니다`);
+    add("text", { x: W / 2, y: H / 2, "text-anchor": "middle" }, points.length ? "값을 더 모으는 중" : `${metric.label} 값이 아직 없습니다`);
     return svg;
   }
   const values = points.map((p) => p[metric.key]);
@@ -629,21 +645,24 @@ function chart(samples, metric) {
   if (hi - lo < 1e-9) { lo -= 1; hi += 1; }
   const pad = (hi - lo) * 0.15;
   lo -= pad; hi += pad;
-  const left = 46, right = 594, top = 10, bottom = 160;
-  const x = (i) => left + (i / (points.length - 1)) * (right - left);
-  const y = (v) => bottom - ((v - lo) / (hi - lo)) * (bottom - top);
   // 값이 거의 같으면 눈금 글자가 겹쳐 보이므로, 서로 구분될 만큼 자릿수를 늘린다
   const span = hi - lo - 2 * pad;
   const digits = Math.min(4, Math.max(metric.digits, span > 0 ? Math.ceil(-Math.log10(span / 2)) : metric.digits));
-  for (const v of [lo + pad, (lo + hi) / 2, hi - pad]) {
+  const ticks = [lo + pad, (lo + hi) / 2, hi - pad].map((v) => [v, v.toFixed(digits)]);
+  // 왼쪽 여백은 가장 긴 눈금 글자에 맞춘다 (25641.0 같은 큰 fps가 잘리지 않게)
+  const left = 12 + Math.max(...ticks.map(([, text]) => text.length)) * 7;
+  const right = W - 8, top = 10, bottom = H - 22;
+  const x = (i) => left + (i / (points.length - 1)) * (right - left);
+  const y = (v) => bottom - ((v - lo) / (hi - lo)) * (bottom - top);
+  for (const [v, text] of ticks) {
     add("line", { class: "grid", x1: left, x2: right, y1: y(v), y2: y(v) });
-    add("text", { x: left - 6, y: y(v) + 4, "text-anchor": "end" }, v.toFixed(digits));
+    add("text", { x: left - 6, y: y(v) + 4, "text-anchor": "end" }, text);
   }
   const line = points.map((p, i) => `${x(i).toFixed(1)},${y(p[metric.key]).toFixed(1)}`).join(" ");
   add("polygon", { class: "area", points: `${x(0)},${bottom} ${line} ${x(points.length - 1)},${bottom}` });
   add("polyline", { class: "line", points: line });
-  add("text", { x: left, y: 176 }, clock(points[0].t));
-  add("text", { x: right, y: 176, "text-anchor": "end" }, clock(points[points.length - 1].t));
+  add("text", { x: left, y: H - 4 }, clock(points[0].t));
+  add("text", { x: right, y: H - 4, "text-anchor": "end" }, clock(points[points.length - 1].t));
   return svg;
 }
 
