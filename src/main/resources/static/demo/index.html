@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bori · 보드 클라우딩 시연</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <div class="logo">B</div>
+      <div><strong>Bori</strong><small>보드 클라우딩 시연</small></div>
+    </div>
+    <div class="conn" id="conn"></div>
+    <div class="who" id="who"></div>
+  </header>
+
+  <main id="app"></main>
+
+  <template id="login-tpl">
+    <section class="card login">
+      <h2 id="login-title">로그인</h2>
+      <p class="muted" id="login-sub">학생 계정으로 들어가서 보드에 모델을 올려 봅니다.</p>
+      <form id="login-form">
+        <label>이메일<input name="email" type="email" autocomplete="username" required></label>
+        <label>비밀번호<input name="password" type="password" autocomplete="current-password" minlength="8" required></label>
+        <div class="signup-only">
+          <label>이름<input name="name" autocomplete="name"></label>
+          <label>학번 (숫자 4자리)<input name="studentNo" inputmode="numeric" pattern="[0-9]{4}"></label>
+        </div>
+        <p class="form-error" id="login-error"></p>
+        <button class="primary" type="submit" id="login-submit">로그인</button>
+        <button class="link" type="button" id="login-toggle">처음이면 가입하기</button>
+      </form>
+    </section>
+  </template>
+
+  <script src="app.js"></script>
+</body>
+</html>
