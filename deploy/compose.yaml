@@ -1,0 +1,65 @@
+# 행보관 운영 구성 (서버의 ~/haengbogwan 에 놓고 쓴다)
+# 이미지는 GitHub Actions가 빌드해 GHCR에 올린다. 서버는 update.sh(cron)로 당겨 와서 띄우기만 한다.
+#   api: Team-Bori/Bori_1Layer_Server → ghcr.io/team-bori/haengbogwan-api
+#   web: Team-Bori/Bori_Client        → ghcr.io/team-bori/haengbogwan-web (정적 파일 + nginx 프록시)
+# 값은 같은 폴더의 .env에서 읽는다. 컨테이너에는 아래 environment:에 적은 것만 들어간다.
+name: haengbogwan
+
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: bori
+      POSTGRES_USER: bori
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD가 .env에 없다}
+      TZ: Asia/Seoul
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    mem_limit: 384m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bori -d bori"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # 서비스 이름 app은 바꾸면 안 된다. web 이미지의 nginx가 app:8080으로 넘긴다.
+  app:
+    image: ghcr.io/team-bori/haengbogwan-api:latest
+    restart: unless-stopped
+    environment:
+      SERVER_PORT: 8080
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: bori
+      DB_USERNAME: bori
+      DB_PASSWORD: ${DB_PASSWORD}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:?CORS_ALLOWED_ORIGINS가 .env에 없다}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      ADMIN_NAME: ${ADMIN_NAME:-관리자}
+      SHOW_SQL: "false"
+      METRIC_RETENTION_DAYS: ${METRIC_RETENTION_DAYS:-30}
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_REGION: ${S3_REGION:-ap-northeast-2}
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_PUBLIC_BASE_URL: ${S3_PUBLIC_BASE_URL:-}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      TZ: Asia/Seoul
+    mem_limit: 900m
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  web:
+    image: ghcr.io/team-bori/haengbogwan-web:latest
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    mem_limit: 64m
+    depends_on:
+      - app
+
+volumes:
+  pgdata:

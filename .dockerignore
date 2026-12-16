@@ -1,0 +1,9 @@
+.git
+.gradle
+.idea
+.omc
+build
+deploy
+docs
+tools
+*.md
