@@ -1,5 +1,8 @@
 server:
   port: ${SERVER_PORT:8080}
+  # 교내 배포처럼 앞단 프록시가 HTTPS를 처리할 때 X-Forwarded-* 를 믿는다.
+  # 없으면 리다이렉트가 http:// 로 나가고 세션 쿠키에 Secure가 붙지 않는다.
+  forward-headers-strategy: ${FORWARD_HEADERS_STRATEGY:native}
 
 spring:
   application:
